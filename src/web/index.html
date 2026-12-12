@@ -12,9 +12,26 @@
   <h2>运行状态</h2>
   <div class="card">
     <div class="row">
-      <div><label>监听端口</label><div id="s-port" style="font-size:20px">-</div></div>
-      <div><label>ADB TCP 端口（开机自启）</label><div id="s-adbport" style="font-size:20px">-</div></div>
+      <div><label>WebUI 监听端口</label><div id="s-port" style="font-size:20px">-</div></div>
+      <div><label>ADB TCP 端口</label><div id="s-adbport" style="font-size:20px">-</div></div>
     </div>
+    <div class="row" style="margin-top:16px">
+      <div>
+        <label>USB 调试（ADB 总开关）</label>
+        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:15px;color:var(--fg)">
+          <input type="checkbox" id="adb-en" style="width:auto" onchange="toggleAdb(this.checked)">
+          <span id="adb-en-label">读取中...</span>
+        </label>
+      </div>
+      <div>
+        <label for="adb-port-input">ADB TCP 端口（改后立即生效并开机保留）</label>
+        <div class="btn-row" style="margin-top:2px">
+          <input id="adb-port-input" type="number" min="1" max="65535" placeholder="5555" style="max-width:140px">
+          <button class="sec" id="set-adb-port">设置端口</button>
+        </div>
+      </div>
+    </div>
+    <div class="msg ok" id="adbmsg"></div>
   </div>
 
   <h2>ADB 免弹窗授权（RSA 公钥）</h2>
@@ -76,8 +93,27 @@ async function load(){
     document.getElementById('c-port').value=c.port;
     document.getElementById('c-bind').value=c.bind;
     document.getElementById('c-webroot').value=c.webroot;
+    const a=await api('/api/adb');
+    const cb=document.getElementById('adb-en');
+    cb.checked = a.adb_enabled===1;
+    document.getElementById('adb-en-label').textContent = a.adb_enabled===1?'已开启':'已关闭';
+    document.getElementById('adb-port-input').value = a.adb_port||'';
   }catch(e){}
 }
+async function toggleAdb(on){
+  if(!confirm((on?'确定开启':'确定关闭')+' USB 调试？'+(on?'':'关闭后 ADB 连接将断开。'))) {
+    load(); return;
+  }
+  const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({adb_enabled:on?1:0})})).json();
+  show('adbmsg',j.msg,j.ok);load();
+}
+document.getElementById('set-adb-port').onclick=async()=>{
+  const p=+document.getElementById('adb-port-input').value;
+  if(!(p>0&&p<65536))return show('adbmsg','端口须在 1-65535 之间',false);
+  if(!confirm('确定把 ADB TCP 端口改为 '+p+'？adbd 将重启。'))return;
+  const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({adb_port:p})})).json();
+  show('adbmsg',j.msg,j.ok);load();
+};
 document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});location.href='/login.html'};
 document.getElementById('addkey').onclick=async()=>{
   const key=document.getElementById('key').value.trim();

@@ -76,6 +76,22 @@ s, j = req("/api/status")
 assert j["ok"] and j["key_count"] == 1, j
 print("  [ok] 导入后密钥计数正确")
 
+# 8b. ADB 控制接口
+s, j = req("/api/adb")
+assert j["ok"] and "adb_enabled" in j and "adb_port" in j, j
+print("  [ok] ADB 状态接口")
+s, j = req("/api/adb", {"adb_port": 5556})
+assert j["ok"], j
+s, j = req("/api/adb")
+assert j["adb_port"] == 5556, j
+print("  [ok] ADB 端口设置")
+s, j = req("/api/adb", {"adb_port": 70000})
+assert s == 400, (s, j)
+print("  [ok] 非法 ADB 端口被拒绝")
+s, j = req("/api/adb", {"adb_enabled": 1})
+assert j["ok"], j
+print("  [ok] USB 调试开关接口")
+
 # 9. 修改配置
 s, j = req("/api/config", {"port": 18081, "bind": "127.0.0.1"})
 assert j["ok"], j
