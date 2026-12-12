@@ -90,7 +90,14 @@ int config_load(Config *c, const char *path) {
         json_get_str(json, "pass_hash", c->pass_hash, sizeof(c->pass_hash));
         json_get_str(json, "session_secret", c->session_secret, sizeof(c->session_secret));
         json_get_str(json, "webroot", tmp, sizeof(tmp));
-        if (tmp[0]) { size_t n = strlen(tmp); if (n >= sizeof(c->webroot)) n = sizeof(c->webroot)-1; memcpy(c->webroot,tmp,n); c->webroot[n]=0; }
+        if (tmp[0]) {
+            /* 仅当目录确实存在时才采用配置值，否则回退到默认（兼容旧路径残留） */
+            struct stat st;
+            if (stat(tmp, &st) == 0 && S_ISDIR(st.st_mode)) {
+                size_t n = strlen(tmp); if (n >= sizeof(c->webroot)) n = sizeof(c->webroot)-1;
+                memcpy(c->webroot,tmp,n); c->webroot[n]=0;
+            }
+        }
         int p = json_get_int(json, "port", 8080);
         if (p > 0 && p < 65536) c->port = p;
         int it = json_get_int(json, "pbkdf2_iter", 10000);

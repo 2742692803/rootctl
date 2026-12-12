@@ -16,6 +16,11 @@ mkdir -p "$DATA/web" 2>/dev/null
 cp -f "$MODDIR/web/"* "$DATA/web/" 2>/dev/null
 chmod 0644 "$DATA/web/"* 2>/dev/null
 
+# 兼容旧版本配置：把 webroot 从旧路径同步到新路径，避免 WebUI 404
+if [ -f "$DATA/config.json" ]; then
+    sed -i "s#\"webroot\": *\"[^\"]*\"#\"webroot\": \"$DATA/web\"#" "$DATA/config.json" 2>/dev/null
+fi
+
 # 确保 adb_keys 存在且权限正确（仅在存在 adbd 时）
 if [ -d /data/misc/adb ]; then
     if [ ! -f /data/misc/adb/adb_keys ]; then
