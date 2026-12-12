@@ -26,6 +26,7 @@ static volatile int g_stop = 0;
 static Config g_conf;
 static const char *g_conf_path = CONF_PATH_DEFAULT;
 static char g_adb_port_file[256] = "/data/adb/rootctl/adb_port";
+static char g_adb_mode_file[256] = "/data/adb/rootctl/adb_mode";
 
 static void on_signal(int sig) { (void)sig; g_stop = 1; }
 
@@ -228,6 +229,21 @@ static int adb_enabled_get(void) {
     return (v == 1) ? 1 : 0;
 }
 
+/* 读取 ADB 调试方式：返回 "tcp"（默认）或 "usb" */
+static const char *adb_mode_get(void) {
+    static char mode[16] = "tcp";
+    FILE *f = fopen(g_adb_mode_file, "r");
+    if (f) {
+        char buf[32] = {0};
+        if (fgets(buf, sizeof(buf), f)) {
+            if (strncmp(buf, "usb", 3) == 0) snprintf(mode, sizeof(mode), "usb");
+            else snprintf(mode, sizeof(mode), "tcp");
+        }
+        fclose(f);
+    }
+    return mode;
+}
+
 /* 读取已配置的 adbd TCP 端口（service.sh 与 WebUI 写入的文件为准） */
 static int adb_prop_port_get(void) {
     FILE *f = fopen(g_adb_port_file, "r");
@@ -253,23 +269,48 @@ static void handle_api(int fd, const char *method, const char *path, const char 
     } else if (!strcmp(method,"GET") && !strcmp(path, "/api/adb")) {
         char js[256];
         snprintf(js, sizeof(js),
-            "{\"ok\":true,\"adb_enabled\":%d,\"adb_port\":%d}",
-            adb_enabled_get(), adb_prop_port_get());
+            "{\"ok\":true,\"adb_enabled\":%d,\"adb_port\":%d,\"mode\":\"%s\"}",
+            adb_enabled_get(), adb_prop_port_get(), adb_mode_get());
         send_json(fd,200,js,NULL);
     } else if (!strcmp(method,"POST") && !strcmp(path, "/api/adb")) {
-        /* 支持分别或同时设置：{"adb_enabled":true/false}、{"adb_port":5555} */
+        /* 支持分别或同时设置：{"adb_enabled":1}、{"adb_port":5555}、{"mode":"tcp|usb"} */
         int has_en = 0, en = 0, has_port = 0, port = 0;
-        char val[32] = {0};
+        char val[64] = {0}, mode[32] = {0};
+        int has_mode = 0;
         if (json_int(body, "adb_enabled", &en)) { has_en = 1; }
         else if (json_str(body, "adb_enabled", val, sizeof(val))) {
             has_en = 1; en = (!strcmp(val,"true") || !strcmp(val,"1") || !strcmp(val,"on")) ? 1 : 0;
         }
         if (json_int(body, "adb_port", &port)) { has_port = 1; }
+        if (json_str(body, "mode", mode, sizeof(mode))) { has_mode = 1; }
         if (has_port && (port <= 0 || port >= 65536)) {
             send_json(fd,400,"{\"ok\":false,\"msg\":\"端口须在 1-65535 之间\"}",NULL);
             return;
         }
+        if (has_mode && strcmp(mode,"tcp") && strcmp(mode,"usb")) {
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"调试方式只能是 tcp 或 usb\"}",NULL);
+            return;
+        }
         char cmd[512];
+        if (has_mode) {
+            FILE *mf = fopen(g_adb_mode_file, "w");
+            if (mf) { fprintf(mf, "%s\n", mode); fclose(mf); chmod(g_adb_mode_file, 0644); }
+            if (!strcmp(mode, "usb")) {
+                /* USB 模式：把 TCP 端口属性设为 0（Android 标准：0=仅 USB） */
+                system("setprop service.adb.tcp.port 0 2>/dev/null; "
+                       "setprop persist.adb.tcp.port 0 2>/dev/null");
+                logmsg("ADB 调试方式切换为 USB");
+            } else {
+                /* TCP 模式：恢复端口属性 */
+                int p = adb_prop_port_get();
+                if (p <= 0) p = 5555;
+                snprintf(cmd, sizeof(cmd), "setprop service.adb.tcp.port %d 2>/dev/null; "
+                         "setprop persist.adb.tcp.port %d 2>/dev/null", p, p);
+                system(cmd);
+                logmsg("ADB 调试方式切换为 TCP(%d)", p);
+            }
+            system("stop adbd 2>/dev/null"); system("start adbd 2>/dev/null");
+        }
         if (has_en) {
             /* 通过 su 以 root 执行（守护进程运行在 root 环境） */
             snprintf(cmd, sizeof(cmd), "settings put global adb_enabled %d 2>/dev/null", en?1:0);
@@ -445,6 +486,8 @@ int main(int argc, char **argv) {
     {
         const char *ap = getenv("ROOTCTL_ADB_PORT_FILE");
         if (ap && *ap) { strncpy(g_adb_port_file, ap, sizeof(g_adb_port_file)-1); g_adb_port_file[sizeof(g_adb_port_file)-1]=0; }
+        const char *am = getenv("ROOTCTL_ADB_MODE_FILE");
+        if (am && *am) { strncpy(g_adb_mode_file, am, sizeof(g_adb_mode_file)-1); g_adb_mode_file[sizeof(g_adb_mode_file)-1]=0; }
     }
     if (config_load(&g_conf, g_conf_path) != 0) {
         fprintf(stderr,"无法加载配置: %s\n", g_conf_path); return 1;

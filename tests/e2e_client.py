@@ -91,6 +91,19 @@ print("  [ok] 非法 ADB 端口被拒绝")
 s, j = req("/api/adb", {"adb_enabled": 1})
 assert j["ok"], j
 print("  [ok] USB 调试开关接口")
+s, j = req("/api/adb", {"mode": "usb"})
+assert j["ok"], j
+s, j = req("/api/adb")
+assert j["mode"] == "usb", j
+print("  [ok] 调试方式切换到 USB")
+s, j = req("/api/adb", {"mode": "tcp"})
+assert j["ok"], j
+s, j = req("/api/adb")
+assert j["mode"] == "tcp", j
+print("  [ok] 调试方式切回 TCP")
+s, j = req("/api/adb", {"mode": "invalid"})
+assert s == 400, (s, j)
+print("  [ok] 非法调试方式被拒绝")
 
 # 9. 修改配置
 s, j = req("/api/config", {"port": 18081, "bind": "127.0.0.1"})

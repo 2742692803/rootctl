@@ -31,6 +31,18 @@
         </div>
       </div>
     </div>
+    <div class="row" style="margin-top:16px">
+      <div>
+        <label>调试方式（切换会重启 adbd）</label>
+        <div class="btn-row" style="margin-top:2px">
+          <select id="adb-mode" style="max-width:180px" onchange="switchMode(this.value)">
+            <option value="tcp">ADB over TCP/IP</option>
+            <option value="usb">ADB over USB</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <p class="hint">TCP/IP 模式通过网络（端口见上）；USB 模式仅通过 USB 线连接。切换会重启 adbd，当前 adb 连接可能中断。</p>
     <div class="msg ok" id="adbmsg"></div>
   </div>
 
@@ -98,7 +110,14 @@ async function load(){
     cb.checked = a.adb_enabled===1;
     document.getElementById('adb-en-label').textContent = a.adb_enabled===1?'已开启':'已关闭';
     document.getElementById('adb-port-input').value = a.adb_port||'';
+    document.getElementById('adb-mode').value = a.mode||'tcp';
   }catch(e){}
+}
+async function switchMode(mode){
+  if(!confirm('确定切换调试方式到 '+(mode==='tcp'?'TCP/IP':'USB')+'？adbd 将重启，当前 adb 连接可能中断。')){load();return}
+  const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({mode:mode})})).json();
+  show('adbmsg',j.msg,j.ok);
+  setTimeout(load,1500);
 }
 async function toggleAdb(on){
   if(!confirm((on?'确定开启':'确定关闭')+' USB 调试？'+(on?'':'关闭后 ADB 连接将断开。'))) {

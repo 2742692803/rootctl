@@ -31,7 +31,7 @@ if [ -d /data/misc/adb ]; then
     chcon u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys 2>/dev/null
 fi
 
-# ---- 开机自动启动 ADB TCP 服务（默认端口 5555）----
+# ---- ADB 调试配置（TCP / USB 模式，默认 TCP 5555）----
 ADB_PORT=5555
 # 如需改端口，写入 /data/adb/rootctl/adb_port 即可（1-65535）
 if [ -f "$DATA/adb_port" ]; then
@@ -43,20 +43,35 @@ if [ -f "$DATA/adb_port" ]; then
 fi
 echo "$ADB_PORT" > "$DATA/adb_port" 2>/dev/null
 
+# 调试方式：tcp（默认）或 usb
+ADB_MODE=tcp
+if [ -f "$DATA/adb_mode" ] && [ "$(cat "$DATA/adb_mode" 2>/dev/null)" = "usb" ]; then
+    ADB_MODE=usb
+fi
+echo "$ADB_MODE" > "$DATA/adb_mode" 2>/dev/null
+
 cur_port=$(getprop service.adb.tcp.port 2>/dev/null)
 # 确保 adb 总开关打开（USB 调试）
 if [ "$(settings get global adb_enabled 2>/dev/null)" != "1" ]; then
     settings put global adb_enabled 1 2>/dev/null
 fi
-if [ "$cur_port" != "$ADB_PORT" ]; then
-    # persist 属性供下次开机 init 自动设置，service 属性供当前会话生效
-    setprop persist.adb.tcp.port "$ADB_PORT" 2>/dev/null
-    setprop service.adb.tcp.port "$ADB_PORT" 2>/dev/null
-fi
-# 确保 adbd 正在监听 TCP（幂等：仅在端口变化时重启）
-if [ "$cur_port" != "$ADB_PORT" ] || [ "$(getprop init.svc.adbd 2>/dev/null)" != "running" ]; then
-    stop adbd 2>/dev/null
-    start adbd 2>/dev/null
+
+if [ "$ADB_MODE" = "usb" ]; then
+    # USB 模式：端口属性设为 0（Android 标准：仅 USB）
+    if [ "$cur_port" != "0" ]; then
+        setprop service.adb.tcp.port 0 2>/dev/null
+        setprop persist.adb.tcp.port 0 2>/dev/null
+        stop adbd 2>/dev/null; start adbd 2>/dev/null
+    fi
+else
+    # TCP 模式：设置端口属性
+    if [ "$cur_port" != "$ADB_PORT" ]; then
+        setprop persist.adb.tcp.port "$ADB_PORT" 2>/dev/null
+        setprop service.adb.tcp.port "$ADB_PORT" 2>/dev/null
+    fi
+    if [ "$cur_port" != "$ADB_PORT" ] || [ "$(getprop init.svc.adbd 2>/dev/null)" != "running" ]; then
+        stop adbd 2>/dev/null; start adbd 2>/dev/null
+    fi
 fi
 
 # 后台启动守护进程，使用环境变量指定路径
