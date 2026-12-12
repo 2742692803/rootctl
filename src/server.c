@@ -27,6 +27,7 @@ static Config g_conf;
 static const char *g_conf_path = CONF_PATH_DEFAULT;
 static char g_adb_port_file[256] = "/data/adb/rootctl/adb_port";
 static char g_adb_mode_file[256] = "/data/adb/rootctl/adb_mode";
+static char g_adb_enabled_file[256] = "/data/adb/rootctl/adb_enabled";
 
 static void on_signal(int sig) { (void)sig; g_stop = 1; }
 
@@ -312,6 +313,9 @@ static void handle_api(int fd, const char *method, const char *path, const char 
             system("stop adbd 2>/dev/null"); system("start adbd 2>/dev/null");
         }
         if (has_en) {
+            /* 记录到文件，供开机恢复 */
+            FILE *ef = fopen(g_adb_enabled_file, "w");
+            if (ef) { fprintf(ef, "%d\n", en?1:0); fclose(ef); chmod(g_adb_enabled_file, 0644); }
             /* 通过 su 以 root 执行（守护进程运行在 root 环境） */
             snprintf(cmd, sizeof(cmd), "settings put global adb_enabled %d 2>/dev/null", en?1:0);
             system(cmd);
@@ -488,6 +492,8 @@ int main(int argc, char **argv) {
         if (ap && *ap) { strncpy(g_adb_port_file, ap, sizeof(g_adb_port_file)-1); g_adb_port_file[sizeof(g_adb_port_file)-1]=0; }
         const char *am = getenv("ROOTCTL_ADB_MODE_FILE");
         if (am && *am) { strncpy(g_adb_mode_file, am, sizeof(g_adb_mode_file)-1); g_adb_mode_file[sizeof(g_adb_mode_file)-1]=0; }
+        const char *ae = getenv("ROOTCTL_ADB_ENABLED_FILE");
+        if (ae && *ae) { strncpy(g_adb_enabled_file, ae, sizeof(g_adb_enabled_file)-1); g_adb_enabled_file[sizeof(g_adb_enabled_file)-1]=0; }
     }
     if (config_load(&g_conf, g_conf_path) != 0) {
         fprintf(stderr,"无法加载配置: %s\n", g_conf_path); return 1;

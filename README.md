@@ -5,7 +5,7 @@
 1. **局域网 WebUI 管理模块配置** —— 内置零依赖 HTTP 服务，浏览器访问 `http://手机IP:8080`。
 2. **密码保护** —— PBKDF2-HMAC-SHA256 加盐存储口令，会话 Cookie 认证，CSRF 防护。
 3. **导入 RSA 公钥实现 ADB 免弹窗授权** —— 把电脑的 `adbkey.pub` 写入 `/data/misc/adb/adb_keys`，之后该电脑 adb 连接不再弹出授权对话框。
-4. **开机自动启动 ADB 服务** —— 开机自动开启 ADB over TCP，默认端口 `5555`；WebUI 状态页显示当前端口。
+4. **ADB 调试方式管理** —— **默认关闭 ADB（USB 调试关、TCP 端口 0）**，不自动开网络端口；用户可在 WebUI 开启 USB 调试、切换 TCP/IP（默认端口 5555）或 USB 模式，配置开机保持。
 
 ## 目录结构
 
@@ -48,16 +48,23 @@ rootctl/
 
 模块把配置和数据存放在 `/data/adb/rootctl/`，升级模块不会丢失。
 
-### 修改 ADB 监听端口
+### ADB 调试配置
 
-默认端口 `5555`。如需修改，在设备上写入新端口后重启即可：
+**默认关闭 ADB**：模块安装后开机不会自动开启 USB 调试，TCP 端口为 0（不监听）。
+需要 adb 时，在系统「开发者选项」里开启 USB 调试（插 USB 线用 `adb usb`），
+或登录 WebUI 在「运行状态」卡片里打开 USB 调试并切换 TCP/IP 模式。
+
+配置均保存在 `/data/adb/rootctl/`，开机自动恢复上次选择：
+- `adb_enabled`：`1`=开、`0`=关（默认 `0`）
+- `adb_mode`：`tcp` 或 `usb`（默认 `usb`）
+- `adb_port`：TCP 端口（默认 `5555`）
+
+如需改 TCP 端口，写入文件后重启即可：
 
 ```bash
 su -c 'echo 5556 > /data/adb/rootctl/adb_port'
 reboot
 ```
-
-`service.sh` 会据此设置 `service.adb.tcp.port` / `persist.adb.tcp.port` 并重启 `adbd`。
 
 ## ADB 免弹窗授权原理
 
@@ -83,7 +90,7 @@ cat ~/.android/adbkey.pub        # 复制这一行到 WebUI
 | 页面/接口 | 说明 |
 |---|---|
 | 登录页 | 密码认证，错误密码有延时防爆破 |
-| 运行状态 | 端口、已授权密钥数、是否仍用默认密码 |
+| 运行状态 | WebUI 端口、ADB 端口、USB 调试开关、TCP/USB 模式切换 |
 | ADB 密钥管理 | 导入、查看、清空已授权公钥 |
 | 配置 | 监听端口、监听地址、Web 根目录（保存后重启生效） |
 | 安全 | 修改管理密码 |

@@ -31,7 +31,7 @@ if [ -d /data/misc/adb ]; then
     chcon u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys 2>/dev/null
 fi
 
-# ---- ADB 调试配置（TCP / USB 模式，默认 TCP 5555）----
+# ---- ADB 调试配置（默认关闭 adb，用户可在设置或 WebUI 开启）----
 ADB_PORT=5555
 # 如需改端口，写入 /data/adb/rootctl/adb_port 即可（1-65535）
 if [ -f "$DATA/adb_port" ]; then
@@ -43,17 +43,25 @@ if [ -f "$DATA/adb_port" ]; then
 fi
 echo "$ADB_PORT" > "$DATA/adb_port" 2>/dev/null
 
-# 调试方式：tcp（默认）或 usb
-ADB_MODE=tcp
-if [ -f "$DATA/adb_mode" ] && [ "$(cat "$DATA/adb_mode" 2>/dev/null)" = "usb" ]; then
-    ADB_MODE=usb
+# 调试方式：默认 usb（关闭 TCP），可选 tcp
+ADB_MODE=usb
+if [ -f "$DATA/adb_mode" ] && [ "$(cat "$DATA/adb_mode" 2>/dev/null)" = "tcp" ]; then
+    ADB_MODE=tcp
 fi
 echo "$ADB_MODE" > "$DATA/adb_mode" 2>/dev/null
 
+# ADB 总开关：默认关闭（0）。用户可在系统设置或 WebUI 开启，状态记录在文件里供开机恢复。
+ADB_ENABLED=0
+if [ -f "$DATA/adb_enabled" ] && [ "$(cat "$DATA/adb_enabled" 2>/dev/null)" = "1" ]; then
+    ADB_ENABLED=1
+fi
+echo "$ADB_ENABLED" > "$DATA/adb_enabled" 2>/dev/null
+
 cur_port=$(getprop service.adb.tcp.port 2>/dev/null)
-# 确保 adb 总开关打开（USB 调试）
-if [ "$(settings get global adb_enabled 2>/dev/null)" != "1" ]; then
-    settings put global adb_enabled 1 2>/dev/null
+# 按配置设置 adb 总开关（默认关闭）
+settings put global adb_enabled "$ADB_ENABLED" 2>/dev/null
+if [ "$ADB_ENABLED" != "1" ]; then
+    stop adbd 2>/dev/null
 fi
 
 if [ "$ADB_MODE" = "usb" ]; then
