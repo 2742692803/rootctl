@@ -4,9 +4,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define CONF_PATH_DEFAULT "/data/rootctl/config.json"
+#define CONF_PATH_DEFAULT "/data/adb/rootctl/config.json"
 #define ADB_KEYS_PATH     "/data/misc/adb/adb_keys"
-#define WEBROOT_DEFAULT   "/data/rootctl/web"
+#define WEBROOT_DEFAULT   "/data/adb/rootctl/web"
 
 typedef struct {
     int    port;

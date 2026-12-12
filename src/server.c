@@ -18,8 +18,8 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-#define PID_PATH_DEFAULT "/data/rootctl/rootctl.pid"
-#define LOG_PATH_DEFAULT "/data/rootctl/rootctl.log"
+#define PID_PATH_DEFAULT "/data/adb/rootctl/rootctl.pid"
+#define LOG_PATH_DEFAULT "/data/adb/rootctl/rootctl.log"
 #define SESSION_TTL 86400
 
 static volatile int g_stop = 0;
@@ -220,7 +220,7 @@ static int json_str(const char *json, const char *key, char *out, size_t outsz) 
 static void handle_api(int fd, const char *method, const char *path, const char *body) {
     if (!strcmp(path, "/api/status")) {
         int adb_port = 0;
-        FILE *pf = fopen("/data/rootctl/adb_port", "r");
+        FILE *pf = fopen("/data/adb/rootctl/adb_port", "r");
         if (pf) { if (fscanf(pf, "%d", &adb_port) != 1) adb_port = 0; fclose(pf); }
         char js[512];
         snprintf(js, sizeof(js),

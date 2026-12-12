@@ -46,14 +46,14 @@ rootctl/
 2. 重启设备。
 3. 浏览器访问 `http://手机IP:8080`，默认密码 `rootctl`，**登录后立即修改**。
 
-模块把配置和数据存放在 `/data/rootctl/`，升级模块不会丢失。
+模块把配置和数据存放在 `/data/adb/rootctl/`，升级模块不会丢失。
 
 ### 修改 ADB 监听端口
 
 默认端口 `5555`。如需修改，在设备上写入新端口后重启即可：
 
 ```bash
-su -c 'echo 5556 > /data/rootctl/adb_port'
+su -c 'echo 5556 > /data/adb/rootctl/adb_port'
 reboot
 ```
 
@@ -90,7 +90,7 @@ cat ~/.android/adbkey.pub        # 复制这一行到 WebUI
 
 ## 安全说明
 
-- 配置目录 `/data/rootctl` 权限 `0700`，`config.json` 权限 `0600`。
+- 配置目录 `/data/adb/rootctl` 权限 `0700`，`config.json` 权限 `0600`。
 - 密码用 PBKDF2-HMAC-SHA256（10000 次迭代）+ 随机盐存储，不以明文保存。
 - 会话 token 带 HMAC 签名和 24 小时有效期，Cookie 为 `HttpOnly; SameSite=Lax`。
 - 所有 POST API 要求 `X-Requested-With: rootctl` 头，防止跨站请求伪造。

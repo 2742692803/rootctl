@@ -6,8 +6,8 @@ BIN="$MODDIR/bin/rootctl"
 # 某些 Magisk/KernelSU 安装器不保留 zip 内的可执行位，这里主动修正
 chmod 0755 "$BIN" 2>/dev/null
 
-# 数据目录（实际写入 /data/rootctl，模块升级不丢失配置）
-DATA=/data/rootctl
+# 数据目录（实际写入 /data/adb/rootctl，模块升级不丢失配置）
+DATA=/data/adb/rootctl
 mkdir -p "$DATA" 2>/dev/null
 chmod 0700 "$DATA" 2>/dev/null
 
@@ -28,7 +28,7 @@ fi
 
 # ---- 开机自动启动 ADB TCP 服务（默认端口 5555）----
 ADB_PORT=5555
-# 如需改端口，写入 /data/rootctl/adb_port 即可（1-65535）
+# 如需改端口，写入 /data/adb/rootctl/adb_port 即可（1-65535）
 if [ -f "$DATA/adb_port" ]; then
     p=$(cat "$DATA/adb_port" 2>/dev/null)
     case "$p" in
@@ -36,7 +36,7 @@ if [ -f "$DATA/adb_port" ]; then
         *) if [ "$p" -gt 0 ] && [ "$p" -lt 65536 ]; then ADB_PORT="$p"; fi ;;
     esac
 fi
-echo "$ADB_PORT" > /data/rootctl/adb_port 2>/dev/null
+echo "$ADB_PORT" > "$DATA/adb_port" 2>/dev/null
 
 cur_port=$(getprop service.adb.tcp.port 2>/dev/null)
 # 确保 adb 总开关打开（USB 调试）
