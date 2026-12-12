@@ -13,7 +13,6 @@
   <div class="card">
     <div class="row">
       <div><label>监听端口</label><div id="s-port" style="font-size:20px">-</div></div>
-      <div><label>已授权 ADB 公钥</label><div id="s-keys" style="font-size:20px">-</div></div>
       <div><label>ADB TCP 端口（开机自启）</label><div id="s-adbport" style="font-size:20px">-</div></div>
     </div>
   </div>
@@ -72,7 +71,6 @@ async function load(){
     const s=await api('/api/status');
     document.getElementById('ver').textContent='v'+s.version;
     document.getElementById('s-port').textContent=s.port;
-    document.getElementById('s-keys').textContent=s.key_count;
     document.getElementById('s-adbport').textContent=s.adb_port||'未启用';
     const c=await api('/api/config');
     document.getElementById('c-port').value=c.port;
