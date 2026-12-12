@@ -47,8 +47,8 @@ print("  [ok] 登录后访问管理面板")
 
 # 5. 状态接口
 s, j = req("/api/status")
-assert j["ok"] and j["key_count"] == 0, j
-print("  [ok] 状态接口")
+assert j["ok"] and j["key_count"] == 0 and "adb_port" in j, j
+print("  [ok] 状态接口（含 ADB 端口字段）")
 
 # 6. CSRF 校验
 s, j = req("/api/config", {"port": 8080}, csrf=False)

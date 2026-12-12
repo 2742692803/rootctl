@@ -5,6 +5,7 @@
 1. **局域网 WebUI 管理模块配置** —— 内置零依赖 HTTP 服务，浏览器访问 `http://手机IP:8080`。
 2. **密码保护** —— PBKDF2-HMAC-SHA256 加盐存储口令，会话 Cookie 认证，CSRF 防护。
 3. **导入 RSA 公钥实现 ADB 免弹窗授权** —— 把电脑的 `adbkey.pub` 写入 `/data/misc/adb/adb_keys`，之后该电脑 adb 连接不再弹出授权对话框。
+4. **开机自动启动 ADB 服务** —— 开机自动开启 ADB over TCP，默认端口 `5555`；WebUI 状态页显示当前端口。
 
 ## 目录结构
 
@@ -46,6 +47,17 @@ rootctl/
 3. 浏览器访问 `http://手机IP:8080`，默认密码 `rootctl`，**登录后立即修改**。
 
 模块把配置和数据存放在 `/data/rootctl/`，升级模块不会丢失。
+
+### 修改 ADB 监听端口
+
+默认端口 `5555`。如需修改，在设备上写入新端口后重启即可：
+
+```bash
+su -c 'echo 5556 > /data/rootctl/adb_port'
+reboot
+```
+
+`service.sh` 会据此设置 `service.adb.tcp.port` / `persist.adb.tcp.port` 并重启 `adbd`。
 
 ## ADB 免弹窗授权原理
 

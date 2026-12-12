@@ -23,6 +23,34 @@ if [ -d /data/misc/adb ]; then
     chcon u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys 2>/dev/null
 fi
 
+# ---- 开机自动启动 ADB TCP 服务（默认端口 5555）----
+ADB_PORT=5555
+# 如需改端口，写入 /data/rootctl/adb_port 即可（1-65535）
+if [ -f "$DATA/adb_port" ]; then
+    p=$(cat "$DATA/adb_port" 2>/dev/null)
+    case "$p" in
+        ''|*[!0-9]*) ;;
+        *) if [ "$p" -gt 0 ] && [ "$p" -lt 65536 ]; then ADB_PORT="$p"; fi ;;
+    esac
+fi
+echo "$ADB_PORT" > /data/rootctl/adb_port 2>/dev/null
+
+cur_port=$(getprop service.adb.tcp.port 2>/dev/null)
+# 确保 adb 总开关打开（USB 调试）
+if [ "$(settings get global adb_enabled 2>/dev/null)" != "1" ]; then
+    settings put global adb_enabled 1 2>/dev/null
+fi
+if [ "$cur_port" != "$ADB_PORT" ]; then
+    # persist 属性供下次开机 init 自动设置，service 属性供当前会话生效
+    setprop persist.adb.tcp.port "$ADB_PORT" 2>/dev/null
+    setprop service.adb.tcp.port "$ADB_PORT" 2>/dev/null
+fi
+# 确保 adbd 正在监听 TCP（幂等：仅在端口变化时重启）
+if [ "$cur_port" != "$ADB_PORT" ] || [ "$(getprop init.svc.adbd 2>/dev/null)" != "running" ]; then
+    stop adbd 2>/dev/null
+    start adbd 2>/dev/null
+fi
+
 # 后台启动守护进程，使用环境变量指定路径
 export ROOTCTL_CONF="$DATA/config.json"
 export ROOTCTL_LOG="$DATA/rootctl.log"

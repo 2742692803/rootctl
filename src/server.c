@@ -219,10 +219,14 @@ static int json_str(const char *json, const char *key, char *out, size_t outsz) 
 /* 处理已认证的 API */
 static void handle_api(int fd, const char *method, const char *path, const char *body) {
     if (!strcmp(path, "/api/status")) {
+        int adb_port = 0;
+        FILE *pf = fopen("/data/rootctl/adb_port", "r");
+        if (pf) { if (fscanf(pf, "%d", &adb_port) != 1) adb_port = 0; fclose(pf); }
         char js[512];
         snprintf(js, sizeof(js),
-            "{\"ok\":true,\"version\":\"1.0.0\",\"port\":%d,\"key_count\":%d,\"default_password\":%d}",
-            g_conf.port, adb_keys_count(), config_check_password(&g_conf,"rootctl")?1:0);
+            "{\"ok\":true,\"version\":\"1.0.0\",\"port\":%d,\"key_count\":%d,"
+            "\"default_password\":%d,\"adb_port\":%d}",
+            g_conf.port, adb_keys_count(), config_check_password(&g_conf,"rootctl")?1:0, adb_port);
         send_json(fd,200,js,NULL);
     } else if (!strcmp(method,"GET") && !strcmp(path, "/api/config")) {
         char js[512];
