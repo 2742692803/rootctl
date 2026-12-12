@@ -15,8 +15,8 @@ button:hover{filter:brightness(1.1)}button:disabled{opacity:.5;cursor:not-allowe
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.row>*{flex:1;min-width:180px}
 .row .btn-row{display:flex;gap:8px;flex:none}
 .msg{padding:10px 14px;border-radius:7px;font-size:13px;margin:12px 0;display:none}
-.msg.ok{display:block;background:#12261a;border:1px solid #1f6f34;color:#7ee68a}
-.msg.err{display:block;background:#2a1416;border:1px solid #7d2828;color:#ff9b95}
+.msg.ok{background:#12261a;border:1px solid #1f6f34;color:#7ee68a}
+.msg.err{background:#2a1416;border:1px solid #7d2828;color:#ff9b95}
 .login-box{max-width:380px;margin:12vh auto;text-align:center}
 .login-box .card{text-align:left;padding:28px}
 .login-box h1{text-align:center;font-size:26px}
