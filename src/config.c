@@ -168,20 +168,6 @@ static const char *keys_path(void) {
     return p && *p ? p : ADB_KEYS_PATH;
 }
 
-int adb_keys_list(char *buf, size_t bufsz) {
-    FILE *f = fopen(keys_path(), "rb");
-    if (!f) { if (bufsz) buf[0]=0; return 0; }
-    size_t total = 0, linecnt = 0;
-    char line[2048];
-    while (fgets(line, sizeof(line), f)) {
-        size_t l = strlen(line);
-        if (total + l + 1 < bufsz) { memcpy(buf+total, line, l); total += l; buf[total]=0; }
-        linecnt++;
-    }
-    fclose(f);
-    return (int)linecnt;
-}
-
 int adb_keys_count(void) {
     FILE *f = fopen(keys_path(), "rb");
     if (!f) return 0;

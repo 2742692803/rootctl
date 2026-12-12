@@ -73,8 +73,8 @@ assert s == 200 and j["ok"], (s, j)
 print("  [ok] 有效 adbkey.pub 导入成功")
 
 s, j = req("/api/keys")
-assert j["ok"] and key in j["keys"], j
-print("  [ok] 密钥列表可读回")
+assert j["ok"] and j["key_count"] == 1 and "keys" not in j, j
+print("  [ok] 密钥接口仅返回数量、不回显内容")
 
 # 9. 修改配置
 s, j = req("/api/config", {"port": 18081, "bind": "127.0.0.1"})

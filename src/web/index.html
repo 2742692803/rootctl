@@ -32,7 +32,7 @@
     </div>
     <div class="msg ok" id="kmsg"></div>
     <h3 style="font-size:14px;color:var(--mut);margin-bottom:6px">已导入密钥</h3>
-    <pre id="keylist">加载中...</pre>
+    <div id="keylist" style="font-size:14px">加载中...</div>
   </div>
 
   <h2>配置</h2>
@@ -82,7 +82,7 @@ async function load(){
     document.getElementById('c-bind').value=c.bind;
     document.getElementById('c-webroot').value=c.webroot;
     const k=await api('/api/keys');
-    document.getElementById('keylist').textContent=k.keys||'(无)';
+    document.getElementById('keylist').textContent='共 '+k.key_count+' 条（内容不回显，防止泄露）';
   }catch(e){}
 }
 document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});location.href='/login.html'};

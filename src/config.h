@@ -30,7 +30,6 @@ int  config_check_password(const Config *c, const char *pass);
 int  config_set_password(Config *c, const char *path, const char *newpass);
 
 /* 读取/追加 adb_keys；返回行数 */
-int  adb_keys_list(char *buf, size_t bufsz);
 int  adb_keys_append(const char *line);
 int  adb_keys_clear(void);
 int  adb_keys_count(void);
