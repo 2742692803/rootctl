@@ -1,0 +1,99 @@
+# rootctl
+
+一个用于已 Root 安卓设备（Magisk / KernelSU）的轻量管理模块：
+
+1. **局域网 WebUI 管理模块配置** —— 内置零依赖 HTTP 服务，浏览器访问 `http://手机IP:8080`。
+2. **密码保护** —— PBKDF2-HMAC-SHA256 加盐存储口令，会话 Cookie 认证，CSRF 防护。
+3. **导入 RSA 公钥实现 ADB 免弹窗授权** —— 把电脑的 `adbkey.pub` 写入 `/data/misc/adb/adb_keys`，之后该电脑 adb 连接不再弹出授权对话框。
+
+## 目录结构
+
+```
+rootctl/
+├── src/                    # 原生 C 源码
+│   ├── sha256.[ch]         # SHA-256 / HMAC / PBKDF2
+│   ├── config.[ch]         # 配置读写 + adb_keys 管理 + 密钥格式校验
+│   ├── server.c            # 嵌入式 HTTP 服务器 / WebUI / API
+│   └── web/                # 前端页面（登录页、管理页、样式）
+├── tools/gen_adb_pub.py    # (可选) 用已有 RSA 私钥生成 adbkey.pub
+├── module/                 # Magisk/KernelSU 模块模板
+│   ├── module.prop
+│   ├── service.sh          # 开机自启脚本
+│   ├── bin/rootctl         # 编译产物（arm64 静态）
+│   ├── web/                # Web 文件副本
+│   └── data/rootctl/
+├── tests/                  # 端到端测试
+├── build.sh                # 一键编译+打包
+├── Makefile
+└── rootctl-v1.0.0.zip      # 可安装的模块包
+```
+
+## 编译
+
+需要 `aarch64-linux-gnu-gcc`、`zip`、`python3`：
+
+```bash
+./build.sh
+# 生成 rootctl-v1.0.0.zip
+```
+
+二进制是 **静态链接** 的 arm64 ELF，不依赖目标设备上的 libc / OpenSSL。
+
+## 安装
+
+1. Magisk / KernelSU 管理器 → 模块 → 从本地安装 → 选择 `rootctl-v1.0.0.zip`。
+2. 重启设备。
+3. 浏览器访问 `http://手机IP:8080`，默认密码 `rootctl`，**登录后立即修改**。
+
+模块把配置和数据存放在 `/data/rootctl/`，升级模块不会丢失。
+
+## ADB 免弹窗授权原理
+
+ADB 授权采用 RSA 公钥：设备端把受信任的公钥存放在 `/data/misc/adb/adb_keys`，每行一条。
+电脑连接时，adbd 用其中的公钥验证签名，匹配则直接授权，不再弹窗。
+
+WebUI 的「导入密钥」接受电脑 `~/.android/adbkey.pub` 的完整一行内容
+（格式：`base64(mincrypt struct) [user@host]`）。服务端会：
+
+- 校验 base64 解码后为 524 字节、words==64、指数为合法奇数；
+- 追加写入 `/data/misc/adb/adb_keys`，保持权限 `0640 system:shell` 与 SELinux
+  context `u:object_r:adb_keys_file:s0`。
+
+生成电脑端密钥（如果还没有）：
+
+```bash
+adb keygen ~/.android/adbkey     # 已存在则不要重复执行，会改变密钥
+cat ~/.android/adbkey.pub        # 复制这一行到 WebUI
+```
+
+## WebUI 功能
+
+| 页面/接口 | 说明 |
+|---|---|
+| 登录页 | 密码认证，错误密码有延时防爆破 |
+| 运行状态 | 端口、已授权密钥数、是否仍用默认密码 |
+| ADB 密钥管理 | 导入、查看、清空已授权公钥 |
+| 配置 | 监听端口、监听地址、Web 根目录（保存后重启生效） |
+| 安全 | 修改管理密码 |
+
+## 安全说明
+
+- 配置目录 `/data/rootctl` 权限 `0700`，`config.json` 权限 `0600`。
+- 密码用 PBKDF2-HMAC-SHA256（10000 次迭代）+ 随机盐存储，不以明文保存。
+- 会话 token 带 HMAC 签名和 24 小时有效期，Cookie 为 `HttpOnly; SameSite=Lax`。
+- 所有 POST API 要求 `X-Requested-With: rootctl` 头，防止跨站请求伪造。
+- **注意**：WebUI 绑定 `0.0.0.0`，同一局域网内任何人都能访问登录页。请务必修改默认密码，
+  并仅在可信网络使用；如需更严格隔离，可把监听地址改为 `127.0.0.1` 再配合其他隧道工具。
+
+## 测试
+
+```bash
+./tests/e2e.sh          # 本机端到端测试（编译 host 版 + 模拟 API 调用）
+```
+
+E2E 覆盖：未登录跳转、错误密码、登录、会话、CSRF、密钥校验/导入/列表/清空、
+配置读写、密码修改。
+
+## License
+
+MIT

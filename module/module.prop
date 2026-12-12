@@ -1,0 +1,6 @@
+id=rootctl
+name=rootctl - LAN WebUI & ADB Key Manager
+version=v1.0.0
+versionCode=10000
+author=rootctl
+description=局域网 WebUI 管理模块配置，密码保护；导入 RSA 公钥实现 ADB 免弹窗授权。

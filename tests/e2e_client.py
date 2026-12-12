@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+import http.cookiejar
+import json
+import os
+import urllib.request
+import urllib.error
+
+PORT = os.environ.get("PORT", "18080")
+BASE = f"http://127.0.0.1:{PORT}"
+cj = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+
+def req(path, data=None, method=None, csrf=True):
+    h = {"Content-Type": "application/json"}
+    if csrf:
+        h["X-Requested-With"] = "rootctl"
+    body = json.dumps(data).encode() if data is not None else None
+    r = urllib.request.Request(BASE + path, data=body, headers=h, method=method)
+    try:
+        with opener.open(r, timeout=5) as f:
+            return f.status, json.loads(f.read().decode())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode())
+
+
+# 1. 未登录应被重定向到登录页（返回 HTML）
+with urllib.request.urlopen(BASE + "/", timeout=5) as f:
+    assert "登录" in f.read().decode(), "首页应显示登录页"
+print("  [ok] 未登录访问首页 -> 登录页")
+
+# 2. 错误密码
+s, j = req("/api/login", {"password": "wrong"})
+assert s == 401 and not j["ok"], (s, j)
+print("  [ok] 错误密码被拒绝")
+
+# 3. 正确密码登录
+s, j = req("/api/login", {"password": "rootctl"})
+assert s == 200 and j["ok"], (s, j)
+assert any(c.name == "rootctl_sid" for c in cj)
+print("  [ok] 默认密码登录成功，获得会话 Cookie")
+
+# 4. 已登录访问首页
+with opener.open(BASE + "/", timeout=5) as f:
+    assert "管理面板" in f.read().decode()
+print("  [ok] 登录后访问管理面板")
+
+# 5. 状态接口
+s, j = req("/api/status")
+assert j["ok"] and j["key_count"] == 0, j
+print("  [ok] 状态接口")
+
+# 6. CSRF 校验
+s, j = req("/api/config", {"port": 8080}, csrf=False)
+assert s == 403, (s, j)
+print("  [ok] CSRF 防护生效")
+
+# 7. 导入无效密钥
+s, j = req("/api/keys/add", {"key": "not-a-key"})
+assert s == 400, (s, j)
+print("  [ok] 无效密钥被拒绝")
+
+# 8. 导入真实 adbkey.pub
+key = open(os.environ["TEST_ADB_PUB"]).read().strip()
+s, j = req("/api/keys/add", {"key": key})
+assert s == 200 and j["ok"], (s, j)
+print("  [ok] 有效 adbkey.pub 导入成功")
+
+s, j = req("/api/keys")
+assert j["ok"] and key in j["keys"], j
+print("  [ok] 密钥列表可读回")
+
+# 9. 修改配置
+s, j = req("/api/config", {"port": 18081, "bind": "127.0.0.1"})
+assert j["ok"], j
+s, j = req("/api/config")
+assert j["port"] == 18081 and j["bind"] == "127.0.0.1", j
+print("  [ok] 配置读写")
+
+# 10. 修改密码
+s, j = req("/api/password", {"new_password": "newpass123"})
+assert j["ok"], j
+s, j = req("/api/logout", {})
+# 新密码登录（新 opener 避免 cookie 干扰）
+cj2 = http.cookiejar.CookieJar()
+opener2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj2))
+r = urllib.request.Request(BASE + "/api/login", data=json.dumps({"password": "newpass123"}).encode(),
+                           headers={"Content-Type": "application/json"})
+with opener2.open(r, timeout=5) as f:
+    assert json.loads(f.read().decode())["ok"]
+print("  [ok] 密码修改后新密码可登录")
+
+# 11. 清空密钥（用新会话，旧会话已 logout）
+r = urllib.request.Request(BASE + "/api/keys/clear", data=b"{}",
+                           headers={"Content-Type": "application/json", "X-Requested-With": "rootctl"})
+with opener2.open(r, timeout=5) as f:
+    j = json.loads(f.read().decode())
+assert j["ok"], j
+r2 = urllib.request.Request(BASE + "/api/status")
+with opener2.open(r2, timeout=5) as f:
+    j2 = json.loads(f.read().decode())
+assert j2["key_count"] == 0, j2
+print("  [ok] 清空密钥")

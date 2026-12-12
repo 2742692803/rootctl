@@ -1,0 +1,242 @@
+#include "config.h"
+#include "sha256.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <time.h>
+
+static void random_hex(char out[65]) {
+    uint8_t b[32];
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd >= 0) {
+        ssize_t n = read(fd, b, 32);
+        if (n != 32) memset(b, 0, 32); /* fallback below */
+        close(fd);
+        if (n == 32) {
+            static const char hx[]="0123456789abcdef";
+            for (int i=0;i<32;i++){ out[i*2]=hx[b[i]>>4]; out[i*2+1]=hx[b[i]&15]; }
+            out[64]=0; return;
+        }
+    }
+    /* 弱回退：时间+pid */
+    unsigned int x = (unsigned int)time(NULL) ^ (unsigned int)getpid();
+    snprintf(out, 65, "%08x%08x%08x%08x%08x%08x%08x%08x",
+             x, x*2654435761u, x*2246822519u, x*3266489917u,
+             x*668265263u, x*374761393u, x*1274126177u, x*1103515245u);
+    out[64]=0;
+}
+
+static void json_get_str(const char *json, const char *key, char *out, size_t outsz) {
+    char pat[128]; snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    out[0] = 0;
+    if (!p) return;
+    p = strchr(p, ':'); if (!p) return;
+    p++; while (*p && isspace((unsigned char)*p)) p++;
+    if (*p != '"') return;
+    p++;
+    size_t i = 0;
+    while (*p && *p != '"' && i + 1 < outsz) {
+        if (*p == '\\' && p[1]) { p++; }
+        out[i++] = *p++;
+    }
+    out[i] = 0;
+}
+
+static int json_get_int(const char *json, const char *key, int def) {
+    char pat[128]; snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return def;
+    p = strchr(p, ':'); if (!p) return def;
+    p++; while (*p && isspace((unsigned char)*p)) p++;
+    return atoi(p);
+}
+
+static char *read_file(const char *path, size_t *sz) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    if (n < 0 || n > 1024*1024) { fclose(f); return NULL; }
+    char *buf = malloc((size_t)n + 1);
+    if (!buf) { fclose(f); return NULL; }
+    size_t r = fread(buf, 1, (size_t)n, f); fclose(f);
+    buf[r] = 0; if (sz) *sz = r;
+    return buf;
+}
+
+int config_load(Config *c, const char *path) {
+    memset(c, 0, sizeof(*c));
+    c->port = 8080; c->pbkdf2_iter = 10000; c->max_sessions = 16;
+    strncpy(c->bind, "0.0.0.0", sizeof(c->bind)-1);
+    {
+        const char *wr = getenv("ROOTCTL_WEBROOT");
+        strncpy(c->webroot, (wr && *wr) ? wr : WEBROOT_DEFAULT, sizeof(c->webroot)-1);
+    }
+    {
+        const char *rp = getenv("ROOTCTL_PORT");
+        if (rp && *rp) { int p = atoi(rp); if (p > 0 && p < 65536) c->port = p; }
+    }
+
+    char *json = read_file(path, NULL);
+    if (json) {
+        char tmp[512];
+        json_get_str(json, "bind", c->bind, sizeof(c->bind));
+        json_get_str(json, "salt", c->salt_hex, sizeof(c->salt_hex));
+        json_get_str(json, "pass_hash", c->pass_hash, sizeof(c->pass_hash));
+        json_get_str(json, "session_secret", c->session_secret, sizeof(c->session_secret));
+        json_get_str(json, "webroot", tmp, sizeof(tmp));
+        if (tmp[0]) { size_t n = strlen(tmp); if (n >= sizeof(c->webroot)) n = sizeof(c->webroot)-1; memcpy(c->webroot,tmp,n); c->webroot[n]=0; }
+        int p = json_get_int(json, "port", 8080);
+        if (p > 0 && p < 65536) c->port = p;
+        int it = json_get_int(json, "pbkdf2_iter", 10000);
+        if (it > 0) c->pbkdf2_iter = it;
+        int ms = json_get_int(json, "max_sessions", 16);
+        if (ms > 0) c->max_sessions = ms;
+        free(json);
+    }
+    if (!c->salt_hex[0]) random_hex(c->salt_hex);
+    if (!c->session_secret[0]) random_hex(c->session_secret);
+    if (!c->pass_hash[0]) {
+        uint8_t d[32];
+        pbkdf2_sha256("rootctl", c->salt_hex, c->pbkdf2_iter, d);
+        static const char hx[]="0123456789abcdef";
+        for (int i=0;i<32;i++){ c->pass_hash[i*2]=hx[d[i]>>4]; c->pass_hash[i*2+1]=hx[d[i]&15]; }
+        c->pass_hash[64]=0;
+    }
+    /* 确保目录存在 */
+    char dir[512]; strncpy(dir, path, sizeof(dir)-1); dir[sizeof(dir)-1]=0;
+    char *slash = strrchr(dir, '/'); if (slash) *slash = 0;
+    if (dir[0]) mkdir(dir, 0700);
+    return config_save(c, path);
+}
+
+int config_save(const Config *c, const char *path) {
+    FILE *f = fopen(path, "w");
+    if (!f) return -1;
+    fprintf(f, "{\n"
+               "  \"port\": %d,\n"
+               "  \"bind\": \"%s\",\n"
+               "  \"webroot\": \"%s\",\n"
+               "  \"salt\": \"%s\",\n"
+               "  \"pass_hash\": \"%s\",\n"
+               "  \"session_secret\": \"%s\",\n"
+               "  \"pbkdf2_iter\": %d,\n"
+               "  \"max_sessions\": %d\n"
+               "}\n",
+            c->port, c->bind, c->webroot, c->salt_hex, c->pass_hash,
+            c->session_secret, c->pbkdf2_iter, c->max_sessions);
+    fclose(f);
+    chmod(path, 0600);
+    return 0;
+}
+
+int config_check_password(const Config *c, const char *pass) {
+    uint8_t d[32];
+    pbkdf2_sha256(pass, c->salt_hex, c->pbkdf2_iter, d);
+    char hex[65];
+    static const char hx[]="0123456789abcdef";
+    for (int i=0;i<32;i++){ hex[i*2]=hx[d[i]>>4]; hex[i*2+1]=hx[d[i]&15]; }
+    hex[64]=0;
+    return constant_time_eq(hex, c->pass_hash);
+}
+
+int config_set_password(Config *c, const char *path, const char *newpass) {
+    random_hex(c->salt_hex);
+    uint8_t d[32];
+    pbkdf2_sha256(newpass, c->salt_hex, c->pbkdf2_iter, d);
+    static const char hx[]="0123456789abcdef";
+    for (int i=0;i<32;i++){ c->pass_hash[i*2]=hx[d[i]>>4]; c->pass_hash[i*2+1]=hx[d[i]&15]; }
+    c->pass_hash[64]=0;
+    return config_save(c, path);
+}
+
+/* ---------- adb_keys ---------- */
+static const char *keys_path(void) {
+    const char *p = getenv("ROOTCTL_ADB_KEYS");
+    return p && *p ? p : ADB_KEYS_PATH;
+}
+
+int adb_keys_list(char *buf, size_t bufsz) {
+    FILE *f = fopen(keys_path(), "rb");
+    if (!f) { if (bufsz) buf[0]=0; return 0; }
+    size_t total = 0, linecnt = 0;
+    char line[2048];
+    while (fgets(line, sizeof(line), f)) {
+        size_t l = strlen(line);
+        if (total + l + 1 < bufsz) { memcpy(buf+total, line, l); total += l; buf[total]=0; }
+        linecnt++;
+    }
+    fclose(f);
+    return (int)linecnt;
+}
+
+int adb_keys_count(void) {
+    FILE *f = fopen(keys_path(), "rb");
+    if (!f) return 0;
+    int n=0; char line[2048];
+    while (fgets(line, sizeof(line), f)) n++;
+    fclose(f);
+    return n;
+}
+
+int adb_keys_append(const char *line) {
+    FILE *f = fopen(keys_path(), "a");
+    if (!f) return -1;
+    fprintf(f, "%s\n", line);
+    fclose(f);
+    /* AOSP 默认 0640 system:shell，保留现有 owner/mode，仅确保 SELinux context */
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd),
+             "chown system:shell %s 2>/dev/null; chmod 0640 %s 2>/dev/null; "
+             "chcon u:object_r:adb_keys_file:s0 %s 2>/dev/null", keys_path(), keys_path(), keys_path());
+    int r = system(cmd);
+    (void)r;
+    return 0;
+}
+
+int adb_keys_clear(void) {
+    FILE *f = fopen(keys_path(), "w");
+    if (!f) return -1;
+    fclose(f);
+    chmod(keys_path(), 0640);
+    return 0;
+}
+
+/* 校验 adbkey.pub 行：base64 解码后应为 524 字节，words==64，指数合理 */
+int adb_key_line_valid(const char *line) {
+    static const char *t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    while (*line == ' ' || *line == '\t') line++;
+    const char *p = line;
+    int vals[4], vi = 0;
+    uint8_t blob[1024]; size_t bl = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (*p == '=') break;   /* padding 只出现在末尾 */
+        const char *q = strchr(t, *p);
+        if (!q) return 0;
+        vals[vi++] = (int)(q - t);
+        if (vi == 4) {
+            if (bl + 3 > sizeof(blob)) return 0;
+            blob[bl++] = (uint8_t)((vals[0]<<2)|(vals[1]>>4));
+            blob[bl++] = (uint8_t)((vals[1]<<4)|(vals[2]>>2));
+            blob[bl++] = (uint8_t)((vals[2]<<6)|vals[3]);
+            vi = 0;
+        }
+        p++;
+    }
+    if (vi == 2) { blob[bl++] = (uint8_t)((vals[0]<<2)|(vals[1]>>4)); }
+    else if (vi == 3) {
+        blob[bl++] = (uint8_t)((vals[0]<<2)|(vals[1]>>4));
+        blob[bl++] = (uint8_t)((vals[1]<<4)|(vals[2]>>2));
+    } else if (vi != 0) return 0;
+    if (bl != 524) return 0;                 /* 4+4+256+256+4 */
+    uint32_t words = (uint32_t)blob[0]|((uint32_t)blob[1]<<8)|((uint32_t)blob[2]<<16)|((uint32_t)blob[3]<<24);
+    if (words != 64) return 0;
+    uint32_t exp = (uint32_t)blob[520]|((uint32_t)blob[521]<<8)|((uint32_t)blob[522]<<16)|((uint32_t)blob[523]<<24);
+    if (exp < 3 || (exp & 1) == 0) return 0;
+    return 1;
+}

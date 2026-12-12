@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rootctl 管理面板</title><link rel="stylesheet" href="/style.css">
+</head><body>
+<div class="wrap">
+  <div class="top"><div><h1>rootctl <span class="tag" id="ver">...</span></h1><div class="sub">局域网 Root 模块管理面板</div></div>
+    <a href="#" id="logout">退出登录</a></div>
+
+  <div class="msg ok" id="ann"></div>
+
+  <h2>运行状态</h2>
+  <div class="card">
+    <div class="row">
+      <div><label>监听端口</label><div id="s-port" style="font-size:20px">-</div></div>
+      <div><label>已授权 ADB 公钥</label><div id="s-keys" style="font-size:20px">-</div></div>
+      <div><label>默认密码</label><div id="s-defpass" style="font-size:20px">-</div></div>
+    </div>
+  </div>
+
+  <h2>ADB 免弹窗授权（RSA 公钥）</h2>
+  <div class="card">
+    <p class="hint">导入电脑上的 <code>~/.android/adbkey.pub</code> 内容（以 <code>AAAAC3NzaC1...</code> 开头的一行）。导入后该电脑 adb 连接将不再弹出授权对话框。密钥写入 <code>/data/misc/adb/adb_keys</code>（0600, shell:shell）。</p>
+    <label for="key">adbkey.pub 内容</label>
+    <textarea id="key" placeholder="粘贴 adbkey.pub 的完整一行内容，可含末尾 user@host 注释"></textarea>
+    <div class="row" style="margin-top:12px">
+      <div class="btn-row">
+        <button id="addkey">导入密钥</button>
+        <button class="sec" id="refreshkeys">刷新列表</button>
+        <button class="danger" id="clearkeys">清空全部</button>
+      </div>
+    </div>
+    <div class="msg ok" id="kmsg"></div>
+    <h3 style="font-size:14px;color:var(--mut);margin-bottom:6px">已导入密钥</h3>
+    <pre id="keylist">加载中...</pre>
+  </div>
+
+  <h2>配置</h2>
+  <div class="card">
+    <div class="row">
+      <div><label>监听端口</label><input id="c-port" type="number" min="1" max="65535"></div>
+      <div><label>监听地址</label><input id="c-bind" placeholder="0.0.0.0"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div><label>Web 文件目录</label><input id="c-webroot"></div>
+    </div>
+    <div style="margin-top:14px"><button id="savecfg">保存配置（重启后生效）</button></div>
+    <div class="msg ok" id="cmsg"></div>
+  </div>
+
+  <h2>安全</h2>
+  <div class="card">
+    <label for="np">修改管理密码（至少 6 位）</label>
+    <div class="row">
+      <div><input id="np" type="password" placeholder="新密码"></div>
+      <div class="btn-row"><button id="chpass">修改密码</button></div>
+    </div>
+    <div class="msg ok" id="pmsg"></div>
+  </div>
+
+  <h2>使用说明</h2>
+  <div class="card" style="font-size:13px;color:var(--mut)">
+    <p>1. 手机安装模块并重启后，用浏览器访问 <code>http://手机IP:端口</code>。</p>
+    <p>2. 首次登录使用默认密码 <code>rootctl</code>，登录后请立即修改。</p>
+    <p>3. 在电脑执行 <code>adb keygen ~/.android/adbkey</code> 生成密钥，把生成的 <code>~/.android/adbkey.pub</code> 内容粘贴到上方导入。</p>
+    <p>4. 之后电脑 <code>adb connect 手机IP:5555</code> 或 USB 连接均不再弹窗。</p>
+  </div>
+</div>
+<script>
+const XW = {'Content-Type':'application/json','X-Requested-With':'rootctl'};
+function show(id, msg, ok=true){const e=document.getElementById(id);e.textContent=msg;e.className='msg '+(ok?'ok':'err');e.style.display='block';setTimeout(()=>e.style.display='none',5000)}
+async function api(path, opt={}){const r=await fetch(path,opt);if(r.status===401){location.href='/login.html';throw 0}return r.json()}
+async function load(){
+  try{
+    const s=await api('/api/status');
+    document.getElementById('ver').textContent='v'+s.version;
+    document.getElementById('s-port').textContent=s.port;
+    document.getElementById('s-keys').textContent=s.key_count;
+    document.getElementById('s-defpass').textContent=s.default_password?'是（请尽快修改）':'否';
+    const c=await api('/api/config');
+    document.getElementById('c-port').value=c.port;
+    document.getElementById('c-bind').value=c.bind;
+    document.getElementById('c-webroot').value=c.webroot;
+    const k=await api('/api/keys');
+    document.getElementById('keylist').textContent=k.keys||'(无)';
+  }catch(e){}
+}
+document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});location.href='/login.html'};
+document.getElementById('addkey').onclick=async()=>{
+  const key=document.getElementById('key').value.trim();
+  if(!key)return show('kmsg','请先粘贴密钥',false);
+  const r=await fetch('/api/keys/add',{method:'POST',headers:XW,body:JSON.stringify({key})});
+  const j=await r.json();show('kmsg',j.msg,j.ok);if(j.ok){document.getElementById('key').value='';load()}
+};
+document.getElementById('clearkeys').onclick=async()=>{
+  if(!confirm('确定清空所有已授权密钥？此操作会导致所有电脑需要重新授权。'))return;
+  const j=await (await fetch('/api/keys/clear',{method:'POST',headers:XW})).json();show('kmsg',j.msg,j.ok);load();
+};
+document.getElementById('refreshkeys').onclick=load;
+document.getElementById('savecfg').onclick=async()=>{
+  const body=JSON.stringify({port:+document.getElementById('c-port').value,bind:document.getElementById('c-bind').value,webroot:document.getElementById('c-webroot').value});
+  const j=await (await fetch('/api/config',{method:'POST',headers:XW,body})).json();show('cmsg',j.msg,j.ok);
+};
+document.getElementById('chpass').onclick=async()=>{
+  const np=document.getElementById('np').value;
+  if(np.length<6)return show('pmsg','密码至少6位',false);
+  if(!confirm('确定修改管理密码？'))return;
+  const j=await (await fetch('/api/password',{method:'POST',headers:XW,body:JSON.stringify({new_password:np})})).json();
+  show('pmsg',j.msg,j.ok);if(j.ok)document.getElementById('np').value='';
+};
+load();
+</script>
+</body></html>
