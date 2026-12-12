@@ -42,9 +42,14 @@ rootctl/
 
 ## 安装
 
-1. Magisk / KernelSU 管理器 → 模块 → 从本地安装 → 选择 `rootctl-v1.0.0.zip`。
-2. 重启设备。
-3. 浏览器访问 `http://手机IP:8080`，默认密码 `rootctl`，**登录后立即修改**。
+**推荐从 GitHub Releases 下载模块包**：https://github.com/2742692803/rootctl/releases
+
+1. 打开上述发布页面，下载最新版本的 `rootctl-v1.0.0.zip`（可同时核对页面上的 SHA-256 校验和）。
+2. Magisk / KernelSU 管理器 → 模块 → 从本地安装 → 选择下载的 `rootctl-v1.0.0.zip`。
+3. 重启设备。
+4. 浏览器访问 `http://手机IP:8080`，默认密码 `rootctl`，**登录后立即修改**。
+
+> 如果你是自行克隆源码构建，请执行 `./build.sh` 生成模块包；模块包属于构建产物，不在 git 仓库中跟踪。
 
 模块把配置和数据存放在 `/data/adb/rootctl/`，升级模块不会丢失。
 
