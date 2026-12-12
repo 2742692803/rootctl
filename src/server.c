@@ -253,11 +253,6 @@ static void handle_api(int fd, const char *method, const char *path, const char 
             send_json(fd,200,"{\"ok\":true,\"msg\":\"密码已修改\"}",NULL);
             logmsg("密码已修改");
         }
-    } else if (!strcmp(method,"GET") && !strcmp(path,"/api/keys")) {
-        /* 出于安全考虑不回显密钥内容，仅返回数量 */
-        char js[128];
-        snprintf(js, sizeof(js), "{\"ok\":true,\"key_count\":%d}", adb_keys_count());
-        send_json(fd,200,js,NULL);
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/keys/add")) {
         char key[8192]={0};
         if (!json_str(body,"key",key,sizeof(key))) {
