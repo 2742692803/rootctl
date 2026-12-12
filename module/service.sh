@@ -3,6 +3,9 @@
 MODDIR=${0%/*}
 BIN="$MODDIR/bin/rootctl"
 
+# 某些 Magisk/KernelSU 安装器不保留 zip 内的可执行位，这里主动修正
+chmod 0755 "$BIN" 2>/dev/null
+
 # 数据目录（实际写入 /data/rootctl，模块升级不丢失配置）
 DATA=/data/rootctl
 mkdir -p "$DATA" 2>/dev/null
