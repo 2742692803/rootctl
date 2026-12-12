@@ -381,8 +381,8 @@ static void handle_conn(int fd) {
             snprintf(ck,sizeof(ck),"rootctl_sid=; Path=/; HttpOnly; Max-Age=0");
             send_resp(fd,302,"Found","text/plain","",0,ck);
         } else {
-            /* 安全静态文件：禁止 .. 和绝对路径 */
-            if (strstr(path,"..") || strstr(path,"\0")) {
+            /* 安全静态文件：禁止路径穿越 */
+            if (strstr(path,"..") || path[0] != '/') {
                 send_resp(fd,403,"Forbidden","text/plain","forbidden",9,NULL);
             } else {
                 char fp[512]; snprintf(fp,sizeof(fp),"%s%s",g_conf.webroot,path);

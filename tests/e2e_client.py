@@ -45,6 +45,12 @@ with opener.open(BASE + "/", timeout=5) as f:
     assert "管理面板" in f.read().decode()
 print("  [ok] 登录后访问管理面板")
 
+# 4b. 已登录后静态资源必须可访问（回归：strstr(path,"\0") 曾导致 403）
+with opener.open(BASE + "/style.css", timeout=5) as f:
+    css = f.read().decode()
+    assert "--bg:" in css, "已登录时 CSS 应正常返回"
+print("  [ok] 已登录静态资源 CSS 可访问")
+
 # 5. 状态接口
 s, j = req("/api/status")
 assert j["ok"] and j["key_count"] == 0 and "adb_port" in j, j
