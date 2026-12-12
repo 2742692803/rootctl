@@ -68,8 +68,10 @@
     </div>
     <div class="row" style="margin-top:12px">
       <div><label>Web 文件目录</label><input id="c-webroot"></div>
+      <div><label>登录超时（秒，0=不过期）</label><input id="c-timeout" type="number" min="0" max="2592000" placeholder="3600"></div>
     </div>
-    <div style="margin-top:14px"><button id="savecfg">保存配置（重启后生效）</button></div>
+    <p class="hint">超时后需重新输入密码；例如 1800=30分钟，3600=1小时，0=永不超时（直到手动退出或重启手机）。每次重启手机所有会话自动退出。</p>
+    <div style="margin-top:14px"><button id="savecfg">保存配置（端口/目录重启生效，超时立即生效）</button></div>
     <div class="msg ok" id="cmsg"></div>
   </div>
 
@@ -105,6 +107,7 @@ async function load(){
     document.getElementById('c-port').value=c.port;
     document.getElementById('c-bind').value=c.bind;
     document.getElementById('c-webroot').value=c.webroot;
+    document.getElementById('c-timeout').value=c.session_timeout;
     const a=await api('/api/adb');
     const cb=document.getElementById('adb-en');
     cb.checked = a.adb_enabled===1;
@@ -145,7 +148,7 @@ document.getElementById('clearkeys').onclick=async()=>{
   const j=await (await fetch('/api/keys/clear',{method:'POST',headers:XW})).json();show('kmsg',j.msg,j.ok);load();
 };
 document.getElementById('savecfg').onclick=async()=>{
-  const body=JSON.stringify({port:+document.getElementById('c-port').value,bind:document.getElementById('c-bind').value,webroot:document.getElementById('c-webroot').value});
+  const body=JSON.stringify({port:+document.getElementById('c-port').value,bind:document.getElementById('c-bind').value,webroot:document.getElementById('c-webroot').value,session_timeout:+document.getElementById('c-timeout').value});
   const j=await (await fetch('/api/config',{method:'POST',headers:XW,body})).json();show('cmsg',j.msg,j.ok);
 };
 document.getElementById('chpass').onclick=async()=>{

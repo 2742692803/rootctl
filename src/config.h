@@ -13,7 +13,8 @@ typedef struct {
     char   bind[64];
     char   salt_hex[65];
     char   pass_hash[65];       /* PBKDF2-HMAC-SHA256(pass, salt, 10000) */
-    char   session_secret[65];  /* 用于生成会话 token 的随机种子 */
+    char   session_secret[65];  /* 会话签名密钥：每次启动随机生成，不持久化（重启即失效） */
+    int    session_timeout;     /* 会话超时秒数，默认 3600；0 表示不超时 */
     int    pbkdf2_iter;
     int    max_sessions;
     char   webroot[256];

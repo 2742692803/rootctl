@@ -20,7 +20,6 @@
 
 #define PID_PATH_DEFAULT "/data/adb/rootctl/rootctl.pid"
 #define LOG_PATH_DEFAULT "/data/adb/rootctl/rootctl.log"
-#define SESSION_TTL 86400
 
 static volatile int g_stop = 0;
 static Config g_conf;
@@ -103,7 +102,10 @@ static char *make_token(void) {
     char rhex[17]; static const char hx[]="0123456789abcdef";
     for (int i=0;i<8;i++){ rhex[i*2]=hx[rnd[i]>>4]; rhex[i*2+1]=hx[rnd[i]&15]; }
     rhex[16]=0;
-    snprintf(payload, sizeof(payload), "%ld:%s", (long)time(NULL)+SESSION_TTL, rhex);
+    /* session_timeout=0 表示长期有效（直至重启或手动退出） */
+    long ttl = g_conf.session_timeout > 0 ? g_conf.session_timeout : 0;
+    long exp = ttl > 0 ? (long)time(NULL) + ttl : 0;   /* exp=0 表示不过期 */
+    snprintf(payload, sizeof(payload), "%ld:%s", exp, rhex);
     char b64[256]; b64_encode((const uint8_t*)payload, strlen(payload), b64);
     char sig[65]; sign_payload(payload, sig);
     char *tok = malloc(strlen(b64)+strlen(sig)+2);
@@ -126,7 +128,7 @@ static int verify_token(const char *tok) {
     char expected[65]; sign_payload(payload, expected);
     if (!constant_time_eq(expected, dot+1)) return 0;
     long exp = atol(payload);
-    if (exp < (long)time(NULL)) return 0;
+    if (exp > 0 && exp < (long)time(NULL)) return 0;
     return 1;
 }
 
@@ -335,12 +337,14 @@ static void handle_api(int fd, const char *method, const char *path, const char 
     } else if (!strcmp(method,"GET") && !strcmp(path, "/api/config")) {
         char js[512];
         snprintf(js, sizeof(js),
-            "{\"ok\":true,\"port\":%d,\"bind\":\"%s\",\"max_sessions\":%d,\"webroot\":\"%s\"}",
-            g_conf.port, g_conf.bind, g_conf.max_sessions, g_conf.webroot);
+            "{\"ok\":true,\"port\":%d,\"bind\":\"%s\",\"max_sessions\":%d,"
+            "\"webroot\":\"%s\",\"session_timeout\":%d}",
+            g_conf.port, g_conf.bind, g_conf.max_sessions, g_conf.webroot, g_conf.session_timeout);
         send_json(fd,200,js,NULL);
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/config")) {
-        int port; char bind[64]={0}, webroot[256]={0};
+        int port, to; char bind[64]={0}, webroot[256]={0};
         if (json_int(body,"port",&port) && port>0 && port<65536) g_conf.port = port;
+        if (json_int(body,"session_timeout",&to) && to>=0 && to<=30*24*3600) g_conf.session_timeout = to;
         json_str(body,"bind",bind,sizeof(bind));
         json_str(body,"webroot",webroot,sizeof(webroot));
         if (bind[0]) { size_t n=strlen(bind); if(n>=sizeof(g_conf.bind))n=sizeof(g_conf.bind)-1; memcpy(g_conf.bind,bind,n); g_conf.bind[n]=0; }
@@ -421,7 +425,9 @@ static void handle_conn(int fd) {
         char pass[256]={0};
         if (json_str(body,"password",pass,sizeof(pass)) && config_check_password(&g_conf,pass)) {
             char *tok = make_token();
-            snprintf(ck,sizeof(ck),"rootctl_sid=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d",tok,SESSION_TTL);
+            /* Cookie Max-Age 与服务端超时一致；0 表示会话 Cookie（浏览器关闭即失效） */
+            snprintf(ck,sizeof(ck),"rootctl_sid=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d",
+                     tok, g_conf.session_timeout > 0 ? g_conf.session_timeout : 0);
             free(tok);
             send_json(fd,200,"{\"ok\":true}",ck);
         } else {

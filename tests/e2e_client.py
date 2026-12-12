@@ -110,11 +110,14 @@ assert s == 400, (s, j)
 print("  [ok] 非法调试方式被拒绝")
 
 # 9. 修改配置
-s, j = req("/api/config", {"port": 18081, "bind": "127.0.0.1"})
+s, j = req("/api/config")
+assert "session_timeout" in j and j["session_timeout"] == 3600, j
+print("  [ok] 默认会话超时 3600 秒")
+s, j = req("/api/config", {"port": 18081, "bind": "127.0.0.1", "session_timeout": 7200})
 assert j["ok"], j
 s, j = req("/api/config")
-assert j["port"] == 18081 and j["bind"] == "127.0.0.1", j
-print("  [ok] 配置读写")
+assert j["port"] == 18081 and j["bind"] == "127.0.0.1" and j["session_timeout"] == 7200, j
+print("  [ok] 配置读写（含会话超时）")
 
 # 10. 修改密码
 s, j = req("/api/password", {"new_password": "newpass123"})
@@ -140,3 +143,11 @@ with opener2.open(r2, timeout=5) as f:
     j2 = json.loads(f.read().decode())
 assert j2["key_count"] == 0, j2
 print("  [ok] 清空密钥")
+
+# 12. 会话签名密钥不入库：保证重启后所有会话失效
+conf = os.environ.get("ROOTCTL_CONF")
+if conf:
+    raw = open(conf).read()
+    assert "session_secret" not in raw, "session_secret 不应写入配置文件，否则重启无法使会话失效"
+    assert "session_timeout" in raw, "session_timeout 应持久化到配置"
+    print("  [ok] 会话签名密钥不持久化（重启即失效）")

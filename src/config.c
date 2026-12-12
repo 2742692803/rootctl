@@ -72,6 +72,7 @@ static char *read_file(const char *path, size_t *sz) {
 int config_load(Config *c, const char *path) {
     memset(c, 0, sizeof(*c));
     c->port = 8080; c->pbkdf2_iter = 10000; c->max_sessions = 16;
+    c->session_timeout = 3600;
     strncpy(c->bind, "0.0.0.0", sizeof(c->bind)-1);
     {
         const char *wr = getenv("ROOTCTL_WEBROOT");
@@ -88,7 +89,7 @@ int config_load(Config *c, const char *path) {
         json_get_str(json, "bind", c->bind, sizeof(c->bind));
         json_get_str(json, "salt", c->salt_hex, sizeof(c->salt_hex));
         json_get_str(json, "pass_hash", c->pass_hash, sizeof(c->pass_hash));
-        json_get_str(json, "session_secret", c->session_secret, sizeof(c->session_secret));
+        /* session_secret 故意不从文件读取：每次启动重新随机生成，重启后旧会话失效 */
         json_get_str(json, "webroot", tmp, sizeof(tmp));
         if (tmp[0]) {
             /* 仅当目录确实存在时才采用配置值，否则回退到默认（兼容旧路径残留） */
@@ -104,10 +105,13 @@ int config_load(Config *c, const char *path) {
         if (it > 0) c->pbkdf2_iter = it;
         int ms = json_get_int(json, "max_sessions", 16);
         if (ms > 0) c->max_sessions = ms;
+        int to = json_get_int(json, "session_timeout", 3600);
+        if (to >= 0) c->session_timeout = to;
         free(json);
     }
     if (!c->salt_hex[0]) random_hex(c->salt_hex);
-    if (!c->session_secret[0]) random_hex(c->session_secret);
+    /* 每次启动生成新的会话签名密钥：重启后所有旧 Cookie 自动失效 */
+    random_hex(c->session_secret);
     if (!c->pass_hash[0]) {
         uint8_t d[32];
         pbkdf2_sha256("rootctl", c->salt_hex, c->pbkdf2_iter, d);
@@ -131,12 +135,12 @@ int config_save(const Config *c, const char *path) {
                "  \"webroot\": \"%s\",\n"
                "  \"salt\": \"%s\",\n"
                "  \"pass_hash\": \"%s\",\n"
-               "  \"session_secret\": \"%s\",\n"
+               "  \"session_timeout\": %d,\n"
                "  \"pbkdf2_iter\": %d,\n"
                "  \"max_sessions\": %d\n"
                "}\n",
             c->port, c->bind, c->webroot, c->salt_hex, c->pass_hash,
-            c->session_secret, c->pbkdf2_iter, c->max_sessions);
+            c->session_timeout, c->pbkdf2_iter, c->max_sessions);
     fclose(f);
     chmod(path, 0600);
     return 0;
