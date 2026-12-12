@@ -31,5 +31,5 @@ export ROOTCTL_CONF="$TMP/config.json" ROOTCTL_WEBROOT="$TMP/web" \
 ${CC:-cc} -O2 -Wall -Wextra -std=gnu11 -o "$BIN" src/sha256.c src/config.c src/server.c
 "$BIN" "$ROOTCTL_CONF" & PID=$!
 sleep 0.5
-PORT="$PORT" TMP="$TMP" python3 tests/e2e_client.py
+PORT="$PORT" TMP="$TMP" ROOTCTL_ADB_ENABLED_FILE="$ROOTCTL_ADB_ENABLED_FILE" python3 tests/e2e_client.py
 echo "==> E2E 全部通过"

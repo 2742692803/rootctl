@@ -88,9 +88,13 @@ print("  [ok] ADB 端口设置")
 s, j = req("/api/adb", {"adb_port": 70000})
 assert s == 400, (s, j)
 print("  [ok] 非法 ADB 端口被拒绝")
+import os
+ef = os.environ.get("ROOTCTL_ADB_ENABLED_FILE")
 s, j = req("/api/adb", {"adb_enabled": 1})
 assert j["ok"], j
-print("  [ok] USB 调试开关接口")
+if ef:
+    assert open(ef).read().strip() == "1", "adb_enabled 状态应写入文件供开机恢复"
+print("  [ok] USB 调试开关接口（状态已持久化）")
 s, j = req("/api/adb", {"mode": "usb"})
 assert j["ok"], j
 s, j = req("/api/adb")
