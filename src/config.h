@@ -54,10 +54,4 @@ int  devices_clear(void);
 /* 为已有公钥（含旧版导入的无名公钥）设置名称 */
 int  devices_rename(const char *hash, const char *name);
 
-/* 同步公钥到 Framework 的 adb_temp_keys.xml（用系统 abx2xml/xml2abx 工具安全转换）
- * op: 1=添加 (lastConnection 设为当前时间), 0=删除
- * line: adbkey.pub 格式的公钥行（完整一行）
- */
-int  adb_temp_keys_sync(const char *line, int add);
-
 #endif

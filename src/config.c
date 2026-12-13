@@ -10,10 +10,6 @@
 #include <errno.h>
 #include <time.h>
 
-/* 前向声明：同步 Framework keystore（定义在文件末尾） */
-int adb_temp_keys_sync(const char *line, int add);
-static const char *temp_keys_path(void);
-
 static void random_hex(char out[65]) {
     uint8_t b[32];
     int fd = open("/dev/urandom", O_RDONLY);
@@ -333,8 +329,6 @@ int devices_add(const char *name, const char *key) {
     if (n >= 128) return -3;
     /* 先写公钥（追加） */
     if (adb_keys_append(key) != 0) return -4;
-    /* 同步到 Framework 的 adb_temp_keys.xml（失败不影响主流程） */
-    adb_temp_keys_sync(key, 1);
     memcpy(hashes[n], hash, 16); hashes[n][16] = 0;
     strncpy(names[n], name, 127); names[n][127] = 0;
     n++;
@@ -350,11 +344,7 @@ static void adb_keys_remove_hash(const char *target_hash) {
     char buf[2048];
     while (fgets(buf, sizeof(buf), f) && nl < 512) {
         char h[17]; adb_key_hash(buf, h);
-        if (!strcmp(h, target_hash)) {
-            /* 同步从 Framework keystore 删除该公钥 */
-            adb_temp_keys_sync(buf, 0);
-            continue;
-        }
+        if (!strcmp(h, target_hash)) continue;
         { size_t l = strlen(buf); if (l > 2047) l = 2047; memcpy(lines[nl], buf, l); lines[nl][l] = 0; } nl++;
     }
     fclose(f);
@@ -398,25 +388,9 @@ int devices_rename(const char *hash, const char *name) {
 
 int devices_clear(void) {
     if (adb_keys_clear() != 0) return -1;
-    /* 清空 Framework keystore：删除后 Framework 会在下次扫描空 adb_keys 时重建 */
-    const char *tk = temp_keys_path();
-    unlink(tk);
     FILE *f = fopen(devices_path(), "w");
     if (!f) return -1;
     fclose(f);
     chmod(devices_path(), 0600);
     return 0;
-}
-
-/* 删除 Framework 的 adb_temp_keys.xml，让系统下次扫描 adb_keys 时自动重建 keystore */
-static const char *temp_keys_path(void) {
-    const char *p = getenv("ROOTCTL_TEMP_KEYS_PATH");
-    return p && *p ? p : "/data/misc/adb/adb_temp_keys.xml";
-}
-
-int adb_temp_keys_sync(const char *line, int add) {
-    (void)line; (void)add;
-    const char *tk = temp_keys_path();
-    if (unlink(tk) == 0) return 0;
-    return (errno == ENOENT) ? 0 : -1;
 }

@@ -109,12 +109,6 @@ dev_hash = j[0]["hash"]
 assert len(dev_hash) == 16, j
 print("  [ok] 设备列表仅含名称与 ID，公钥不回显")
 
-# 8a2. 添加公钥后 adb_temp_keys.xml 被删除（由 Framework 重建）
-tk = os.environ.get("ROOTCTL_TEMP_KEYS_PATH")
-if tk:
-    assert not os.path.exists(tk), "adb_temp_keys.xml 应被删除"
-    print("  [ok] 添加公钥后删除 adb_temp_keys.xml")
-
 # 8a. 重复添加同一公钥
 s, j = req("/api/devices/add", {"name": "另一台", "key": key})
 assert s == 400, (s, j)

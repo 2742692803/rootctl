@@ -55,13 +55,10 @@ cat > "$TMP/bin/adbd" <<EOF
 exit 0
 EOF
 chmod +x "$TMP/bin/"*
-# 种子 keystore（测试用占位文件，添加公钥后应被删除）
-echo "seed" > "$TMP/temp_keys.xml"
-export ROOTCTL_TEMP_KEYS_PATH="$TMP/temp_keys.xml"
 export PATH="$TMP/bin:$PATH"
 
 ${CC:-cc} -O2 -Wall -Wextra -std=gnu11 -o "$BIN" src/sha256.c src/config.c src/server.c
 "$BIN" "$ROOTCTL_CONF" & PID=$!
 sleep 0.5
-PORT="$PORT" TMP="$TMP" ROOTCTL_ADB_ENABLED_FILE="$ROOTCTL_ADB_ENABLED_FILE" ROOTCTL_TEMP_KEYS_PATH="$ROOTCTL_TEMP_KEYS_PATH" python3 tests/e2e_client.py
+PORT="$PORT" TMP="$TMP" ROOTCTL_ADB_ENABLED_FILE="$ROOTCTL_ADB_ENABLED_FILE" python3 tests/e2e_client.py
 echo "==> E2E 全部通过"
