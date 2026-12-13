@@ -212,10 +212,11 @@ async function loadDevices(){
     const st = await api('/api/status');
     document.getElementById('d-count').textContent = st.key_count;
     if(!Array.isArray(list)||list.length===0){box.innerHTML='<div class="hint">暂无授权设备</div>';return}
+    window._devNames={}; list.forEach(d=>window._devNames[d.hash]=d.name);
     box.innerHTML=list.map(d=>
       '<div class="dev-item"><div class="dev-info"><div class="dev-name">'+esc(d.name)+'</div>'+
       '<div class="dev-hash">ID: '+esc(d.hash)+'</div></div>'+
-      (d.name==='未命名设备'?'<button class="sec dev-rename" onclick="renameDevice(\''+esc(d.hash)+'\')">命名</button>':'')+
+      '<button class="sec dev-rename" onclick="renameDevice(\''+esc(d.hash)+'\')">重命名</button>'+
       '<button class="danger dev-del" onclick="removeDevice(\''+esc(d.hash)+'\')">删除</button></div>'
     ).join('');
   }catch(e){}
@@ -223,7 +224,8 @@ async function loadDevices(){
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 async function renameDevice(hash){
-  const name=prompt('给这台设备起个名称：','');
+  const cur=(window._devNames&&window._devNames[hash])||'';
+  const name=prompt('修改设备名称：', cur==='未命名设备'?'':cur);
   if(!name||!name.trim())return;
   const j=await (await fetch('/api/devices/rename',{method:'POST',headers:XW,body:JSON.stringify({hash,name:name.trim()})})).json();
   show('devmsg',j.msg,j.ok);loadDevices();
