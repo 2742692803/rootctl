@@ -1,43 +1,269 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>rootctl · KernelSU WebUI</title>
-<style>
-  html,body{margin:0;height:100%;background:#0e1116;color:#e6edf3;
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif}
-  #bar{height:46px;display:flex;align-items:center;justify-content:space-between;
-    padding:0 14px;background:#171c24;border-bottom:1px solid #2a323d;font-size:14px}
-  #bar b{color:#3fb950}
-  #bar a{color:#8b98a5;text-decoration:none;font-size:12px}
-  #frame{width:100%;height:calc(100% - 46px);border:0;display:block}
-  #tip{display:none;position:absolute;inset:46px 0 0;background:#0e1116;padding:24px;
-    font-size:13px;line-height:1.8;color:#8b98a5}
-  #tip code{background:#171c24;padding:2px 6px;border-radius:4px;color:#79c0ff}
-</style>
+<title>rootctl 管理面板</title><link rel="stylesheet" href="/style.css">
 </head><body>
-<div id="bar"><span>rootctl <b>WebUI</b></span><a href="#" onclick="location.reload()">刷新</a></div>
-<iframe id="frame" src="http://127.0.0.1:8080/" onload="onLoad()" onerror="onError()"></iframe>
-<div id="tip">
-  <p>无法在 KernelSU 内嵌页面加载管理界面。</p>
-  <p>请确认 rootctl 服务正在运行，然后用浏览器访问：<br><code>http://手机IP:8080</code></p>
-  <p>如果服务未启动，请重启设备后重试。</p>
+<div class="wrap">
+  <div class="top"><div><h1>rootctl <span class="tag" id="ver">...</span></h1><div class="sub">局域网 Root 模块管理面板</div></div>
+    <a href="#" id="logout">退出登录</a></div>
+
+  <!-- ============ ADB 页 ============ -->
+  <section class="page" id="page-adb">
+    <h2>运行状态</h2>
+    <div class="card">
+      <div class="row">
+        <div><label>WebUI 监听端口</label><div class="stat" id="s-port">-</div></div>
+        <div><label>ADB TCP 端口</label><div class="stat" id="s-adbport">-</div></div>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <div>
+          <label>USB 调试（ADB 总开关）</label>
+          <label class="switch-line">
+            <input type="checkbox" id="adb-en" onchange="toggleAdb(this.checked)">
+            <span id="adb-en-label">读取中...</span>
+          </label>
+        </div>
+        <div>
+          <label for="adb-port-input">ADB TCP 端口（立即生效并开机保留）</label>
+          <div class="btn-row" style="margin-top:2px">
+            <input id="adb-port-input" type="number" min="1" max="65535" placeholder="5555" style="max-width:140px">
+            <button class="sec" id="set-adb-port">设置端口</button>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <div>
+          <label>调试方式（切换会重启 adbd）</label>
+          <select id="adb-mode" style="max-width:200px" onchange="switchMode(this.value)">
+            <option value="tcp">ADB over TCP/IP</option>
+            <option value="usb">ADB over USB</option>
+          </select>
+        </div>
+      </div>
+      <p class="hint">TCP/IP 模式通过网络；USB 模式仅通过 USB 线。切换会重启 adbd，当前 adb 连接可能中断。</p>
+      <div class="msg ok" id="adbmsg"></div>
+    </div>
+
+    <h2>已配置的设备</h2>
+    <div class="card">
+      <div class="row">
+        <div><label>授权设备数量</label><div class="stat" id="d-count">-</div></div>
+        <div><label>调试方式</label><div class="stat" id="d-mode">-</div></div>
+        <div><label>ADB TCP 端口</label><div class="stat" id="d-port">-</div></div>
+      </div>
+      <p class="hint">设备名称与公钥管理请在「设备」页操作。</p>
+    </div>
+  </section>
+
+  <!-- ============ 设备页 ============ -->
+  <section class="page" id="page-device" style="display:none">
+    <h2>授权设备（ADB 免弹窗）</h2>
+    <div class="card">
+      <p class="hint">导入电脑的 <code>~/.android/adbkey.pub</code>，并为该公钥指定设备名称。导入后该设备 adb 连接不再弹窗。公钥内容不会回显，仅显示名称。</p>
+      <label for="dev-name">设备名称</label>
+      <input id="dev-name" placeholder="例如：我的笔记本 / office-pc" maxlength="60">
+      <label for="dev-key" style="margin-top:12px">adbkey.pub 内容</label>
+      <textarea id="dev-key" placeholder="粘贴 adbkey.pub 的完整一行内容（AAAAC3NzaC1...）"></textarea>
+      <div class="btn-row" style="margin-top:12px">
+        <button id="adddev">添加设备</button>
+        <button class="danger" id="clear-devs">清空全部</button>
+      </div>
+      <div class="msg ok" id="devmsg"></div>
+    </div>
+
+    <h2>设备列表</h2>
+    <div class="card">
+      <div id="devlist" class="devlist"><div class="hint">加载中...</div></div>
+    </div>
+  </section>
+
+  <!-- ============ 设置页 ============ -->
+  <section class="page" id="page-settings" style="display:none">
+    <h2>配置</h2>
+    <div class="card">
+      <div class="row">
+        <div><label>监听端口</label><input id="c-port" type="number" min="1" max="65535"></div>
+        <div><label>监听地址</label><input id="c-bind" placeholder="0.0.0.0"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Web 文件目录</label><input id="c-webroot"></div>
+        <div><label>登录超时（秒，0=不过期）</label><input id="c-timeout" type="number" min="0" max="2592000" placeholder="3600"></div>
+      </div>
+      <p class="hint">超时后需重新输入密码；0=永不超时（直到手动退出或重启手机）。</p>
+      <div style="margin-top:14px"><button id="savecfg">保存配置（端口/目录重启生效，超时立即生效）</button></div>
+      <div class="msg ok" id="cmsg"></div>
+    </div>
+
+    <h2>安全</h2>
+    <div class="card">
+      <label for="np">修改管理密码（至少 6 位）</label>
+      <div class="row">
+        <div><input id="np" type="password" placeholder="新密码"></div>
+        <div class="btn-row"><button id="chpass">修改密码</button></div>
+      </div>
+      <div class="msg ok" id="pmsg"></div>
+    </div>
+
+    <h2>使用说明</h2>
+    <div class="card" style="font-size:13px;color:var(--mut)">
+      <p>1. 手机安装模块并重启后，浏览器访问 <code>http://手机IP:端口</code>。</p>
+      <p>2. 首次登录请使用安装时设定的初始密码，登录后请立即在「设置 → 安全」页修改。</p>
+      <p>3. 在「ADB」页开启 USB 调试、切换 TCP/IP 或 USB 模式、设置端口。</p>
+      <p>4. 在「设备」页导入电脑的 <code>adbkey.pub</code> 并命名，之后该电脑 adb 连接不再弹窗。</p>
+      <p>5. 在电脑执行 <code>adb connect 手机IP:端口</code> 或 <code>adb usb</code> 连接。</p>
+    </div>
+  </section>
 </div>
+
+<!-- 登录弹层（KSU WebUI 用；局域网未登录时由服务端返回 login.html） -->
+<div id="login-mask" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:200;align-items:center;justify-content:center">
+  <div class="card" style="width:min(360px,88vw);margin:0">
+    <h2 style="margin-top:0">请输入管理密码</h2>
+    <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password">
+    <div class="btn-row" style="margin-top:12px"><button id="login-go" style="flex:1">登 录</button></div>
+    <div class="msg err" id="login-msg"></div>
+  </div>
+</div>
+
+<!-- 底部导航栏 -->
+<nav class="bottom-nav">
+  <button class="nav-item active" data-page="adb" onclick="switchPage('adb')">
+    <span class="nav-icon">⌘</span><span>ADB</span>
+  </button>
+  <button class="nav-item" data-page="device" onclick="switchPage('device')">
+    <span class="nav-icon">▣</span><span>设备</span>
+  </button>
+  <button class="nav-item" data-page="settings" onclick="switchPage('settings')">
+    <span class="nav-icon">⚙</span><span>设置</span>
+  </button>
+</nav>
+
 <script>
-function onLoad(){
-  try {
-    var d = document.getElementById('frame').contentDocument;
-    if (d && d.location && d.location.href.indexOf('127.0.0.1') < 0) onError();
-  } catch(e) { /* 跨域无法读取 contentDocument，属正常情况 */ }
+/* KSU WebUI 适配：file:// 页面需跨域访问本地服务；局域网访问时同源 */
+const IS_KSU = location.protocol === 'file:';
+const API_BASE = IS_KSU ? 'http://127.0.0.1:8080' : '';
+const _fetch = window.fetch.bind(window);
+window.fetch = function(url, opt={}){
+  if (typeof url === 'string' && url.startsWith('/')) {
+    opt = Object.assign({}, opt, {credentials:'include'});
+    return _fetch(API_BASE + url, opt);
+  }
+  return _fetch(url, opt);
+};
+const XW = {'Content-Type':'application/json','X-Requested-With':'rootctl'};
+function show(id, msg, ok=true){const e=document.getElementById(id);e.textContent=msg;e.className='msg '+(ok?'ok':'err');e.style.display='block';setTimeout(()=>e.style.display='none',5000)}
+async function api(path, opt={}){const r=await fetch(path,opt);if(r.status===401){ if(IS_KSU){document.getElementById('login-mask').style.display='flex';throw 0} location.href='/login.html';throw 0}return r.json()}
+
+document.getElementById('login-go').onclick=async()=>{
+  const p=document.getElementById('login-pass').value;
+  const r=await fetch('/api/login',{method:'POST',headers:XW,body:JSON.stringify({password:p})});
+  const j=await r.json();
+  if(j.ok){document.getElementById('login-mask').style.display='none';load()}
+  else{const m=document.getElementById('login-msg');m.textContent=j.msg||'登录失败';m.style.display='block'}
+};
+document.getElementById('login-pass').onkeydown=e=>{if(e.key==='Enter')document.getElementById('login-go').click()};
+
+function switchPage(name){
+  document.querySelectorAll('.page').forEach(p=>p.style.display='none');
+  document.getElementById('page-'+name).style.display='block';
+  document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active', b.dataset.page===name));
+  window.scrollTo(0,0);
 }
-function onError(){
-  document.getElementById('frame').style.display='none';
-  document.getElementById('tip').style.display='block';
+
+async function load(){
+  try{
+    const s=await api('/api/status');
+    document.getElementById('ver').textContent='v'+s.version;
+    document.getElementById('s-port').textContent=s.port;
+    document.getElementById('s-adbport').textContent=s.adb_port||'未启用';
+    const c=await api('/api/config');
+    document.getElementById('c-port').value=c.port;
+    document.getElementById('c-bind').value=c.bind;
+    document.getElementById('c-webroot').value=c.webroot;
+    document.getElementById('c-timeout').value=c.session_timeout;
+    const a=await api('/api/adb');
+    document.getElementById('adb-en').checked = a.adb_enabled===1;
+    document.getElementById('adb-en-label').textContent = a.adb_enabled===1?'已开启':'已关闭';
+    document.getElementById('adb-port-input').value = a.adb_port||'';
+    document.getElementById('adb-mode').value = a.mode||'tcp';
+    document.getElementById('d-mode').textContent = a.mode==='usb'?'USB':'TCP/IP';
+    document.getElementById('d-port').textContent = a.mode==='usb'?'—':(a.adb_port||'—');
+    await loadDevices();
+  }catch(e){}
 }
-setTimeout(function(){
-  try {
-    var f = document.getElementById('frame');
-    if (!f.contentWindow || !f.contentWindow.location) onError();
-  } catch(e) { /* 跨域，视为加载成功 */ }
-}, 3000);
+
+async function loadDevices(){
+  try{
+    const list=await api('/api/devices');
+    const box=document.getElementById('devlist');
+    document.getElementById('d-count').textContent = Array.isArray(list)?list.length:'0';
+    if(!Array.isArray(list)||list.length===0){box.innerHTML='<div class="hint">暂无授权设备</div>';return}
+    box.innerHTML=list.map(d=>
+      '<div class="dev-item"><div class="dev-info"><div class="dev-name">'+esc(d.name)+'</div>'+
+      '<div class="dev-hash">ID: '+esc(d.hash)+'</div></div>'+
+      (d.name==='未命名设备'?'<button class="sec dev-rename" onclick="renameDevice(\''+esc(d.hash)+'\')">命名</button>':'')+
+      '<button class="danger dev-del" onclick="removeDevice(\''+esc(d.hash)+'\')">删除</button></div>'
+    ).join('');
+  }catch(e){}
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+async function renameDevice(hash){
+  const name=prompt('给这台设备起个名称：','');
+  if(!name||!name.trim())return;
+  const j=await (await fetch('/api/devices/rename',{method:'POST',headers:XW,body:JSON.stringify({hash,name:name.trim()})})).json();
+  show('devmsg',j.msg,j.ok);loadDevices();
+}
+async function removeDevice(hash){
+  if(!confirm('确定删除该授权设备？该电脑连接将需要重新授权。'))return;
+  const j=await (await fetch('/api/devices/remove',{method:'POST',headers:XW,body:JSON.stringify({hash})})).json();
+  show('devmsg',j.msg,j.ok);loadDevices();
+}
+
+async function switchMode(mode){
+  if(!confirm('确定切换调试方式到 '+(mode==='tcp'?'TCP/IP':'USB')+'？adbd 将重启，当前 adb 连接可能中断。')){load();return}
+  const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({mode:mode})})).json();
+  show('adbmsg',j.msg,j.ok);
+  setTimeout(load,1500);
+}
+async function toggleAdb(on){
+  if(!confirm((on?'确定开启':'确定关闭')+' USB 调试？'+(on?'':'关闭后 ADB 连接将断开。'))){load();return}
+  const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({adb_enabled:on?1:0})})).json();
+  show('adbmsg',j.msg,j.ok);load();
+}
+document.getElementById('set-adb-port').onclick=async()=>{
+  const p=+document.getElementById('adb-port-input').value;
+  if(!(p>0&&p<65536))return show('adbmsg','端口须在 1-65535 之间',false);
+  if(!confirm('确定把 ADB TCP 端口改为 '+p+'？adbd 将重启。'))return;
+  const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({adb_port:p})})).json();
+  show('adbmsg',j.msg,j.ok);load();
+};
+document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});if(IS_KSU){document.getElementById('login-pass').value='';document.getElementById('login-mask').style.display='flex'}else location.href='/login.html'};
+document.getElementById('adddev').onclick=async()=>{
+  const name=document.getElementById('dev-name').value.trim();
+  const key=document.getElementById('dev-key').value.trim();
+  if(!name)return show('devmsg','请填写设备名称',false);
+  if(!key)return show('devmsg','请粘贴 adbkey.pub 内容',false);
+  const j=await (await fetch('/api/devices/add',{method:'POST',headers:XW,body:JSON.stringify({name,key})})).json();
+  show('devmsg',j.msg,j.ok);
+  if(j.ok){document.getElementById('dev-name').value='';document.getElementById('dev-key').value='';loadDevices()}
+};
+document.getElementById('clear-devs').onclick=async()=>{
+  if(!confirm('确定清空所有授权设备？所有电脑连接将需要重新授权。'))return;
+  const j=await (await fetch('/api/devices/clear',{method:'POST',headers:XW})).json();
+  show('devmsg',j.msg,j.ok);loadDevices();
+};
+document.getElementById('savecfg').onclick=async()=>{
+  const body=JSON.stringify({port:+document.getElementById('c-port').value,bind:document.getElementById('c-bind').value,webroot:document.getElementById('c-webroot').value,session_timeout:+document.getElementById('c-timeout').value});
+  const j=await (await fetch('/api/config',{method:'POST',headers:XW,body})).json();show('cmsg',j.msg,j.ok);
+};
+document.getElementById('chpass').onclick=async()=>{
+  const np=document.getElementById('np').value;
+  if(np.length<6)return show('pmsg','密码至少6位',false);
+  if(!confirm('确定修改管理密码？'))return;
+  const j=await (await fetch('/api/password',{method:'POST',headers:XW,body:JSON.stringify({new_password:np})})).json();
+  show('pmsg',j.msg,j.ok);if(j.ok)document.getElementById('np').value='';
+};
+load();
 </script>
 </body></html>

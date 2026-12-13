@@ -24,6 +24,7 @@
 static volatile int g_stop = 0;
 static Config g_conf;
 static const char *g_conf_path = CONF_PATH_DEFAULT;
+static char g_cors[512] = "";   /* 当前请求的 CORS 响应头（回显 Origin，支持 KSU WebUI file:// 跨域） */
 static char g_adb_port_file[256] = "/data/adb/rootctl/adb_port";
 static char g_adb_mode_file[256] = "/data/adb/rootctl/adb_mode";
 static char g_adb_enabled_file[256] = "/data/adb/rootctl/adb_enabled";
@@ -146,6 +147,19 @@ static const char *get_cookie(const char *headers, const char *name) {
     return NULL;
 }
 
+/* 提取请求头（格式 "Name: value"） */
+static const char *get_header(const char *headers, const char *name) {
+    static char val[512];
+    char pat[128]; snprintf(pat, sizeof(pat), "%s:", name);
+    const char *p = strcasestr(headers, pat);
+    if (!p) return NULL;
+    p += strlen(pat);
+    while (*p==' ' || *p=='\t') p++;
+    size_t i=0;
+    while (*p && *p!='\r' && *p!='\n' && i+1<sizeof(val)) val[i++]=*p++;
+    val[i]=0; return val;
+}
+
 /* ---------------- HTTP 响应 ---------------- */
 static void send_resp(int fd, int code, const char *reason, const char *ctype,
                       const char *body, size_t len, const char *extra_headers) {
@@ -156,10 +170,9 @@ static void send_resp(int fd, int code, const char *reason, const char *ctype,
         "Content-Length: %zu\r\n"
         "Cache-Control: no-store\r\n"
         "X-Content-Type-Options: nosniff\r\n"
-        "X-Frame-Options: DENY\r\n"
-        "%s"
+        "%s%s"
         "Connection: close\r\n\r\n",
-        code, reason, ctype, len, extra_headers ? extra_headers : "");
+        code, reason, ctype, len, g_cors, extra_headers ? extra_headers : "");
     if (n > 0) write(fd, hdr, (size_t)n);
     if (body && len) write(fd, body, len);
 }
@@ -472,6 +485,23 @@ static void handle_conn(int fd) {
     char *body = strstr(buf,"\r\n\r\n");
     body = body ? body+4 : "";
 
+    /* CORS：回显 Origin（KSU WebUI 的 file:// 页面 Origin 通常为 null），支持凭据 */
+    g_cors[0] = 0;
+    {
+        const char *og = get_header(headers, "Origin");
+        if (og && *og) {
+            snprintf(g_cors, sizeof(g_cors),
+                     "Access-Control-Allow-Origin: %s\r\n"
+                     "Access-Control-Allow-Credentials: true\r\n"
+                     "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+                     "Access-Control-Allow-Headers: Content-Type, X-Requested-With\r\n", og);
+        }
+    }
+    if (!strcmp(method,"OPTIONS")) {
+        send_resp(fd,200,"OK","text/plain","",0,NULL);
+        close(fd); return;
+    }
+
     int authed = verify_token(get_cookie(headers,"rootctl_sid"));
     char ck[1024]="";
 
@@ -526,7 +556,7 @@ static void handle_conn(int fd) {
 
     if (!strcmp(method,"GET")) {
         if (!strcmp(path,"/")||!strcmp(path,"/index.html")) {
-            char fp[512]; snprintf(fp,sizeof(fp),"%s/app.html",g_conf.webroot); send_file(fd,fp);
+            char fp[512]; snprintf(fp,sizeof(fp),"%s/index.html",g_conf.webroot); send_file(fd,fp);
         } else if (!strcmp(path,"/logout")) {
             snprintf(ck,sizeof(ck),"rootctl_sid=; Path=/; HttpOnly; Max-Age=0");
             send_resp(fd,302,"Found","text/plain","",0,ck);
