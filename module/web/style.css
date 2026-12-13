@@ -52,3 +52,4 @@ pre{background:#0d1117;border:1px solid var(--bd);border-radius:7px;padding:12px
 .dev-name{font-size:15px;font-weight:600;color:var(--fg);word-break:break-all}
 .dev-hash{font-size:11px;color:var(--mut);margin-top:2px;font-family:ui-monospace,monospace}
 .dev-del{flex:none;padding:7px 12px;font-size:13px}
+.dev-rename{flex:none;padding:7px 12px;font-size:13px}

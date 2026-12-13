@@ -395,6 +395,15 @@ static void handle_api(int fd, const char *method, const char *path, const char 
                 logmsg("添加授权设备: %s", name);
             }
         }
+    } else if (!strcmp(method,"POST") && !strcmp(path,"/api/devices/rename")) {
+        char hash[32]={0}, name[128]={0};
+        if (!json_str(body,"hash",hash,sizeof(hash)) || !json_str(body,"name",name,sizeof(name)) || !hash[0] || !name[0]) {
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"缺少 hash 或 name 参数\"}",NULL);
+        } else if (devices_rename(hash, name) != 0) {
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"命名失败\"}",NULL);
+        } else {
+            send_json(fd,200,"{\"ok\":true,\"msg\":\"设备已命名\"}",NULL);
+        }
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/devices/remove")) {
         char hash[32]={0};
         if (!json_str(body,"hash",hash,sizeof(hash)) || !hash[0]) {

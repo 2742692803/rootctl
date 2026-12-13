@@ -61,6 +61,33 @@ s, j = req("/api/config", {"port": 8080}, csrf=False)
 assert s == 403, (s, j)
 print("  [ok] CSRF 防护生效")
 
+# 6b. 模拟旧版导入的公钥（仅在 adb_keys，无名称记录），应显示为"未命名设备"
+legacy_key = open(os.environ["TEST_ADB_PUB"]).read().strip()
+legacy_hash = None
+import hashlib
+# 用另一把测试密钥模拟旧数据
+import subprocess, tempfile
+lk = tempfile.NamedTemporaryFile(mode='w', suffix='.pem', delete=False)
+lk.close()
+subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',lk.name],
+               capture_output=True)
+legacy_pub = subprocess.check_output(['python3','tools/gen_adb_pub.py',lk.name,'legacy'],text=True).strip()
+ak = os.environ.get('ROOTCTL_ADB_KEYS')
+with open(ak,'a') as f: f.write(legacy_pub+'\n')
+s, j = req("/api/devices")
+assert any(d['name']=='未命名设备' for d in j), j
+legacy_hash = [d['hash'] for d in j if d['name']=='未命名设备'][0]
+print("  [ok] 旧版无名公钥自动显示为未命名设备")
+
+# 6c. 命名旧设备
+s, j = req("/api/devices/rename", {"hash":legacy_hash,"name":"旧设备"})
+assert j["ok"], j
+s, j = req("/api/devices")
+assert any(d['hash']==legacy_hash and d['name']=='旧设备' for d in j), j
+print("  [ok] 未命名设备可命名")
+# 删除旧设备，恢复干净状态用于后续测试
+req("/api/devices/remove", {"hash":legacy_hash})
+
 # 7. 设备接口：无效密钥
 s, j = req("/api/devices/add", {"name": "测试机", "key": "not-a-key"})
 assert s == 400, (s, j)

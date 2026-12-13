@@ -51,5 +51,7 @@ int  devices_add(const char *name, const char *key);
 int  devices_remove(const char *hash);
 /* 清空全部设备与公钥 */
 int  devices_clear(void);
+/* 为已有公钥（含旧版导入的无名公钥）设置名称 */
+int  devices_rename(const char *hash, const char *name);
 
 #endif

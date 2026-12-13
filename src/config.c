@@ -287,22 +287,39 @@ static int devices_write_all(char hashes[][17], char names[][128], int n) {
 }
 
 int devices_list(char *buf, size_t bufsz) {
-    char hashes[128][17], names[128][128];
-    int n = devices_read(hashes, names, 128);
+    /* 以 adb_keys 为准枚举所有已授权公钥，兼容旧版导入的无名公钥 */
+    char rec_h[128][17], rec_n[128][128];
+    int nr = devices_read(rec_h, rec_n, 128);
+    char all_h[128][17], all_n[128][128];
+    int n = 0;
+    FILE *f = fopen(keys_path(), "r");
+    if (f) {
+        char line[2048];
+        while (fgets(line, sizeof(line), f) && n < 128) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (!line[0]) continue;
+            adb_key_hash(line, all_h[n]);
+            /* 查找已有名称 */
+            const char *nm = "未命名设备";
+            for (int i = 0; i < nr; i++) if (!strcmp(rec_h[i], all_h[n])) { nm = rec_n[i]; break; }
+            strncpy(all_n[n], nm, 127); all_n[n][127] = 0;
+            n++;
+        }
+        fclose(f);
+    }
     size_t o = 0;
     if (bufsz < 4) return n;
     o += (size_t)snprintf(buf+o, bufsz-o, "[");
     for (int i = 0; i < n; i++) {
-        /* 转义名称中的 JSON 特殊字符 */
         char esc[512]; size_t e = 0;
-        for (const char *p = names[i]; *p && e + 2 < sizeof(esc); p++) {
+        for (const char *p = all_n[i]; *p && e + 2 < sizeof(esc); p++) {
             if (*p=='"' || *p=='\\') { esc[e++]='\\'; esc[e++]=*p; }
             else esc[e++]=*p;
         }
         esc[e] = 0;
         size_t rem = bufsz > o ? bufsz - o : 0;
         int w = snprintf(buf+o, rem, "%s{\"name\":\"%s\",\"hash\":\"%s\"}",
-                         i ? "," : "", esc, hashes[i]);
+                         i ? "," : "", esc, all_h[i]);
         if (w < 0 || (size_t)w >= rem) break;
         o += (size_t)w;
     }
@@ -346,19 +363,34 @@ static void adb_keys_remove_hash(const char *target_hash) {
 }
 
 int devices_remove(const char *hash) {
+    /* 无论是否有名称记录，都按 hash 删除公钥（兼容旧版无名公钥） */
+    adb_keys_remove_hash(hash);
     char hashes[128][17], names[128][128];
     int n = devices_read(hashes, names, 128);
     int found = -1;
     for (int i = 0; i < n; i++) if (!strcmp(hashes[i], hash)) { found = i; break; }
-    if (found < 0) return -1;
-    adb_keys_remove_hash(hash);
-    /* 从记录中移除 */
-    for (int i = found; i < n-1; i++) {
-        memcpy(hashes[i], hashes[i+1], 17);
-        memcpy(names[i], names[i+1], 128);
+    if (found >= 0) {
+        for (int i = found; i < n-1; i++) {
+            memcpy(hashes[i], hashes[i+1], 17);
+            memcpy(names[i], names[i+1], 128);
+        }
+        devices_write_all(hashes, names, n-1);
     }
-    devices_write_all(hashes, names, n-1);
     return 0;
+}
+
+int devices_rename(const char *hash, const char *name) {
+    char hashes[128][17], names[128][128];
+    int n = devices_read(hashes, names, 128);
+    int found = -1;
+    for (int i = 0; i < n; i++) if (!strcmp(hashes[i], hash)) { found = i; break; }
+    if (found < 0) {
+        if (n >= 128) return -1;
+        found = n++;
+    }
+    memcpy(hashes[found], hash, 16); hashes[found][16] = 0;
+    strncpy(names[found], name, 127); names[found][127] = 0;
+    return devices_write_all(hashes, names, n);
 }
 
 int devices_clear(void) {

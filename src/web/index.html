@@ -46,14 +46,12 @@
 
     <h2>已配置的设备</h2>
     <div class="card">
-      <p class="hint">此处显示 ADB 当前正在监听的配置（TCP/USB 模式、端口）。授权设备请在「设备」页管理。</p>
       <div class="row">
+        <div><label>授权设备数量</label><div class="stat" id="d-count">-</div></div>
         <div><label>调试方式</label><div class="stat" id="d-mode">-</div></div>
-        <div><label>监听端口</label><div class="stat" id="d-port">-</div></div>
+        <div><label>ADB TCP 端口</label><div class="stat" id="d-port">-</div></div>
       </div>
-      <div class="row" style="margin-top:12px">
-        <div><label>ADB 总开关</label><div class="stat" id="d-enabled">-</div></div>
-      </div>
+      <p class="hint">设备名称与公钥管理请在「设备」页操作。</p>
     </div>
   </section>
 
@@ -160,7 +158,6 @@ async function load(){
     document.getElementById('adb-mode').value = a.mode||'tcp';
     document.getElementById('d-mode').textContent = a.mode==='usb'?'USB':'TCP/IP';
     document.getElementById('d-port').textContent = a.mode==='usb'?'—':(a.adb_port||'—');
-    document.getElementById('d-enabled').textContent = a.adb_enabled===1?'开启':'关闭';
     await loadDevices();
   }catch(e){}
 }
@@ -169,16 +166,24 @@ async function loadDevices(){
   try{
     const list=await api('/api/devices');
     const box=document.getElementById('devlist');
+    document.getElementById('d-count').textContent = Array.isArray(list)?list.length:'0';
     if(!Array.isArray(list)||list.length===0){box.innerHTML='<div class="hint">暂无授权设备</div>';return}
     box.innerHTML=list.map(d=>
       '<div class="dev-item"><div class="dev-info"><div class="dev-name">'+esc(d.name)+'</div>'+
       '<div class="dev-hash">ID: '+esc(d.hash)+'</div></div>'+
+      (d.name==='未命名设备'?'<button class="sec dev-rename" onclick="renameDevice(\''+esc(d.hash)+'\')">命名</button>':'')+
       '<button class="danger dev-del" onclick="removeDevice(\''+esc(d.hash)+'\')">删除</button></div>'
     ).join('');
   }catch(e){}
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
+async function renameDevice(hash){
+  const name=prompt('给这台设备起个名称：','');
+  if(!name||!name.trim())return;
+  const j=await (await fetch('/api/devices/rename',{method:'POST',headers:XW,body:JSON.stringify({hash,name:name.trim()})})).json();
+  show('devmsg',j.msg,j.ok);loadDevices();
+}
 async function removeDevice(hash){
   if(!confirm('确定删除该授权设备？该电脑连接将需要重新授权。'))return;
   const j=await (await fetch('/api/devices/remove',{method:'POST',headers:XW,body:JSON.stringify({hash})})).json();
