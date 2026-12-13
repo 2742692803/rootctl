@@ -15,6 +15,8 @@ chmod 0700 "$DATA" 2>/dev/null
 if [ -f "$DATA/config.json" ]; then
     sed -i "s#\"webroot\": *\"[^\"]*\"#\"webroot\": \"$MODDIR/webroot\"#" "$DATA/config.json" 2>/dev/null
 fi
+# 清理旧版本残留的网页副本，确保全模块只保留一份 Web 文件（模块目录 webroot/）
+rm -rf "$DATA/web" "$MODDIR/web" "$MODDIR/webroot/app.html" 2>/dev/null
 
 # 确保 adb_keys 存在且权限正确（仅在存在 adbd 时）
 if [ -d /data/misc/adb ]; then

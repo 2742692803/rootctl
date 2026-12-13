@@ -140,7 +140,8 @@
 
 <script>
 /* KSU WebUI 适配：file:// 页面需跨域访问本地服务；局域网访问时同源 */
-const IS_KSU = location.protocol === 'file:';
+/* KSU WebView 可能使用 file: / ksu: / about: 等协议，统一按"非 http(s)"判断 */
+const IS_KSU = !/^https?:$/.test(location.protocol);
 const API_BASE = IS_KSU ? 'http://127.0.0.1:8080' : '';
 const _fetch = window.fetch.bind(window);
 window.fetch = function(url, opt={}){
@@ -156,10 +157,18 @@ async function api(path, opt={}){const r=await fetch(path,opt);if(r.status===401
 
 document.getElementById('login-go').onclick=async()=>{
   const p=document.getElementById('login-pass').value;
-  const r=await fetch('/api/login',{method:'POST',headers:XW,body:JSON.stringify({password:p})});
-  const j=await r.json();
-  if(j.ok){document.getElementById('login-mask').style.display='none';load()}
-  else{const m=document.getElementById('login-msg');m.textContent=j.msg||'登录失败';m.style.display='block'}
+  const m=document.getElementById('login-msg');m.style.display='none';
+  try{
+    const r=await fetch('/api/login',{method:'POST',headers:XW,body:JSON.stringify({password:p})});
+    const j=await r.json();
+    if(j.ok){document.getElementById('login-mask').style.display='none';load()}
+    else{m.textContent=j.msg||'登录失败';m.style.display='block'}
+  }catch(e){
+    m.textContent=IS_KSU
+      ? ('无法连接本地服务。请确认 rootctl 服务已启动（浏览器访问 '+API_BASE+' 可访问），或重启设备后重试。')
+      : ('网络错误：'+e);
+    m.style.display='block';
+  }
 };
 document.getElementById('login-pass').onkeydown=e=>{if(e.key==='Enter')document.getElementById('login-go').click()};
 
