@@ -139,11 +139,22 @@
 </nav>
 
 <script>
-/* KSU WebUI 适配：file:// 页面需跨域访问本地服务；局域网访问时同源 */
-/* KSU WebView 可能使用 file: / ksu: / about: 等协议，统一按"非 http(s)"判断 */
-const IS_KSU = !/^https?:$/.test(location.protocol);
-const API_BASE = IS_KSU ? 'http://127.0.0.1:8080' : '';
+/* 自动探测 API 地址：先试同源（局域网浏览器），再试 127.0.0.1:8080（KSU WebUI）
+   不依赖 location.protocol —— KSU WebView 可能用 https://kernelsu.org 等虚拟 URL */
+let API_BASE = '';
 const _fetch = window.fetch.bind(window);
+async function probe(base){
+  try{
+    const r=await _fetch(base+'/api/status',{credentials:'include',cache:'no-store'});
+    const j=await r.json();
+    return j && j.ok===true;
+  }catch(e){return false}
+}
+async function detectApi(){
+  if(await probe('')) { API_BASE=''; return true; }
+  if(await probe('http://127.0.0.1:8080')) { API_BASE='http://127.0.0.1:8080'; return true; }
+  return false;
+}
 window.fetch = function(url, opt={}){
   if (typeof url === 'string' && url.startsWith('/')) {
     opt = Object.assign({}, opt, {credentials:'include'});
@@ -153,7 +164,12 @@ window.fetch = function(url, opt={}){
 };
 const XW = {'Content-Type':'application/json','X-Requested-With':'rootctl'};
 function show(id, msg, ok=true){const e=document.getElementById(id);e.textContent=msg;e.className='msg '+(ok?'ok':'err');e.style.display='block';setTimeout(()=>e.style.display='none',5000)}
-async function api(path, opt={}){const r=await fetch(path,opt);if(r.status===401){ if(IS_KSU){document.getElementById('login-mask').style.display='flex';throw 0} location.href='/login.html';throw 0}return r.json()}
+function needLogin(){document.getElementById('login-pass').value='';document.getElementById('login-msg').style.display='none';document.getElementById('login-mask').style.display='flex'}
+async function api(path, opt={}){
+  const r=await fetch(path,opt);
+  if(r.status===401){ needLogin(); throw 0 }
+  return r.json();
+}
 
 document.getElementById('login-go').onclick=async()=>{
   const p=document.getElementById('login-pass').value;
@@ -164,9 +180,7 @@ document.getElementById('login-go').onclick=async()=>{
     if(j.ok){document.getElementById('login-mask').style.display='none';load()}
     else{m.textContent=j.msg||'登录失败';m.style.display='block'}
   }catch(e){
-    m.textContent=IS_KSU
-      ? ('无法连接本地服务。请确认 rootctl 服务已启动（浏览器访问 '+API_BASE+' 可访问），或重启设备后重试。')
-      : ('网络错误：'+e);
+    m.textContent='无法连接本地服务。请确认 rootctl 服务已启动，或重启设备后重试。（'+e+'）';
     m.style.display='block';
   }
 };
@@ -181,6 +195,7 @@ function switchPage(name){
 
 async function load(){
   try{
+    await detectApi();
     const s=await api('/api/status');
     document.getElementById('ver').textContent='v'+s.version;
     document.getElementById('s-port').textContent=s.port;
@@ -198,7 +213,15 @@ async function load(){
     document.getElementById('d-mode').textContent = a.mode==='usb'?'USB':'TCP/IP';
     document.getElementById('d-port').textContent = a.mode==='usb'?'—':(a.adb_port||'—');
     await loadDevices();
-  }catch(e){}
+  }catch(e){
+    /* e===0 表示 401 已由 api() 弹登录框；其他为服务不可达 */
+    if(e!==0){
+      const m=document.getElementById('login-msg');
+      m.textContent='无法连接 rootctl 服务，请确认服务已启动。';
+      m.style.display='block';
+      document.getElementById('login-mask').style.display='flex';
+    }
+  }
 }
 
 async function loadDevices(){
@@ -247,7 +270,7 @@ document.getElementById('set-adb-port').onclick=async()=>{
   const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({adb_port:p})})).json();
   show('adbmsg',j.msg,j.ok);load();
 };
-document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});if(IS_KSU){document.getElementById('login-pass').value='';document.getElementById('login-mask').style.display='flex'}else location.href='/login.html'};
+document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});needLogin()};
 document.getElementById('adddev').onclick=async()=>{
   const name=document.getElementById('dev-name').value.trim();
   const key=document.getElementById('dev-key').value.trim();

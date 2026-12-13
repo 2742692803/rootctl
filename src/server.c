@@ -24,7 +24,7 @@
 static volatile int g_stop = 0;
 static Config g_conf;
 static const char *g_conf_path = CONF_PATH_DEFAULT;
-static char g_cors[512] = "";   /* 当前请求的 CORS 响应头（回显 Origin，支持 KSU WebUI file:// 跨域） */
+static char g_cors[1024] = "";  /* 当前请求的 CORS 响应头（回显 Origin，支持 KSU WebUI 跨域） */
 static char g_adb_port_file[256] = "/data/adb/rootctl/adb_port";
 static char g_adb_mode_file[256] = "/data/adb/rootctl/adb_mode";
 static char g_adb_enabled_file[256] = "/data/adb/rootctl/adb_enabled";
@@ -527,18 +527,15 @@ static void handle_conn(int fd) {
         close(fd); return;
     }
 
-    /* 静态页面：未登录访问任何页面都返回登录页 */
+    /* 静态页面：未登录时也返回主页面（前端用内联登录弹层，无需独立登录页）；
+       仅允许白名单静态资源，避免任意文件读取 */
     if (!authed && !strcmp(method,"GET")) {
-        if (!strcmp(path,"/login.html") || !strcmp(path,"/style.css") || !strcmp(path,"/favicon.ico")) {
+        if (!strcmp(path,"/style.css") || !strcmp(path,"/favicon.ico")) {
             const char *leaf = !strcmp(path,"/favicon.ico") ? "favicon.ico" : (path+1);
-            if (strlen(leaf) > 128 || strstr(leaf,"..")) {
-                send_resp(fd,403,"Forbidden","text/plain","forbidden",9,NULL);
-                close(fd); return;
-            }
             char fp[512]; snprintf(fp,sizeof(fp),"%s/%s",g_conf.webroot,leaf);
             send_file(fd,fp);
         } else {
-            char fp[512]; snprintf(fp,sizeof(fp),"%s/login.html",g_conf.webroot);
+            char fp[512]; snprintf(fp,sizeof(fp),"%s/index.html",g_conf.webroot);
             send_file(fd,fp);
         }
         close(fd); return;
