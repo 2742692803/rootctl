@@ -526,7 +526,7 @@ static void handle_conn(int fd) {
 
     if (!strcmp(method,"GET")) {
         if (!strcmp(path,"/")||!strcmp(path,"/index.html")) {
-            char fp[512]; snprintf(fp,sizeof(fp),"%s/index.html",g_conf.webroot); send_file(fd,fp);
+            char fp[512]; snprintf(fp,sizeof(fp),"%s/app.html",g_conf.webroot); send_file(fd,fp);
         } else if (!strcmp(path,"/logout")) {
             snprintf(ck,sizeof(ck),"rootctl_sid=; Path=/; HttpOnly; Max-Age=0");
             send_resp(fd,302,"Found","text/plain","",0,ck);

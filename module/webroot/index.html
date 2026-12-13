@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>rootctl · KernelSU WebUI</title>
+<style>
+  html,body{margin:0;height:100%;background:#0e1116;color:#e6edf3;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif}
+  #bar{height:46px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 14px;background:#171c24;border-bottom:1px solid #2a323d;font-size:14px}
+  #bar b{color:#3fb950}
+  #bar a{color:#8b98a5;text-decoration:none;font-size:12px}
+  #frame{width:100%;height:calc(100% - 46px);border:0;display:block}
+  #tip{display:none;position:absolute;inset:46px 0 0;background:#0e1116;padding:24px;
+    font-size:13px;line-height:1.8;color:#8b98a5}
+  #tip code{background:#171c24;padding:2px 6px;border-radius:4px;color:#79c0ff}
+</style>
+</head><body>
+<div id="bar"><span>rootctl <b>WebUI</b></span><a href="#" onclick="location.reload()">刷新</a></div>
+<iframe id="frame" src="http://127.0.0.1:8080/" onload="onLoad()" onerror="onError()"></iframe>
+<div id="tip">
+  <p>无法在 KernelSU 内嵌页面加载管理界面。</p>
+  <p>请确认 rootctl 服务正在运行，然后用浏览器访问：<br><code>http://手机IP:8080</code></p>
+  <p>如果服务未启动，请重启设备后重试。</p>
+</div>
+<script>
+function onLoad(){
+  try {
+    var d = document.getElementById('frame').contentDocument;
+    if (d && d.location && d.location.href.indexOf('127.0.0.1') < 0) onError();
+  } catch(e) { /* 跨域无法读取 contentDocument，属正常情况 */ }
+}
+function onError(){
+  document.getElementById('frame').style.display='none';
+  document.getElementById('tip').style.display='block';
+}
+setTimeout(function(){
+  try {
+    var f = document.getElementById('frame');
+    if (!f.contentWindow || !f.contentWindow.location) onError();
+  } catch(e) { /* 跨域，视为加载成功 */ }
+}, 3000);
+</script>
+</body></html>

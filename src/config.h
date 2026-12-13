@@ -6,7 +6,7 @@
 
 #define CONF_PATH_DEFAULT "/data/adb/rootctl/config.json"
 #define ADB_KEYS_PATH     "/data/misc/adb/adb_keys"
-#define WEBROOT_DEFAULT   "/data/adb/rootctl/web"
+#define WEBROOT_DEFAULT   "/data/adb/modules/rootctl/webroot"
 
 typedef struct {
     int    port;

@@ -8,8 +8,8 @@ TMP="$(pwd)/build/e2e-tmp"
 rm -rf "$TMP"; mkdir -p "$TMP"
 trap 'kill ${PID:-} 2>/dev/null || true; sleep 0.2; rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/web" "$TMP/adb" "$TMP/data"
-cp src/web/* "$TMP/web/"
+mkdir -p "$TMP/webroot" "$TMP/adb" "$TMP/data"
+cp src/webroot/* "$TMP/webroot/"
 
 # 生成 RSA 密钥对，并转换成 adb mincrypt 公钥格式
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$TMP/adbkey.pem" 2>/dev/null
@@ -21,7 +21,7 @@ if [ -z "${PORT:-}" ]; then
   PORT=$((20000 + RANDOM % 20000))
   while ss -ltn 2>/dev/null | grep -q ":$PORT "; do PORT=$((20000 + RANDOM % 20000)); done
 fi
-export ROOTCTL_CONF="$TMP/config.json" ROOTCTL_WEBROOT="$TMP/web" \
+export ROOTCTL_CONF="$TMP/config.json" ROOTCTL_WEBROOT="$TMP/webroot" \
        ROOTCTL_ADB_KEYS="$TMP/adb/adb_keys" ROOTCTL_LOG="$TMP/log" \
        ROOTCTL_PID="$TMP/pid" ROOTCTL_PORT="$PORT" \
        ROOTCTL_ADB_PORT_FILE="$TMP/adb_port" ROOTCTL_ADB_MODE_FILE="$TMP/adb_mode" \

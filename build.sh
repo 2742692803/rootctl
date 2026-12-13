@@ -10,12 +10,12 @@ VERSION=$(grep -E '^version=' module/module.prop | head -1 | cut -d= -f2 | tr -d
 OUT=${OUT:-"rootctl-${VERSION}.zip"}
 
 echo "==> 编译原生守护进程 ($( "$CROSS" -dumpmachine ))"
-mkdir -p module/bin module/web
+mkdir -p module/bin module/webroot
 "$CROSS" -O2 -Wall -Wextra -std=gnu11 -static \
     -o module/bin/rootctl \
     src/sha256.c src/config.c src/server.c
 chmod 0755 module/bin/rootctl
-cp -f src/web/* module/web/
+cp -f src/webroot/* module/webroot/
 chmod 0755 module/service.sh
 
 echo "==> 打包模块 $VERSION -> $OUT"

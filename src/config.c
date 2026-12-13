@@ -90,15 +90,8 @@ int config_load(Config *c, const char *path) {
         json_get_str(json, "salt", c->salt_hex, sizeof(c->salt_hex));
         json_get_str(json, "pass_hash", c->pass_hash, sizeof(c->pass_hash));
         /* session_secret 故意不从文件读取：每次启动重新随机生成，重启后旧会话失效 */
-        json_get_str(json, "webroot", tmp, sizeof(tmp));
-        if (tmp[0]) {
-            /* 仅当目录确实存在时才采用配置值，否则回退到默认（兼容旧路径残留） */
-            struct stat st;
-            if (stat(tmp, &st) == 0 && S_ISDIR(st.st_mode)) {
-                size_t n = strlen(tmp); if (n >= sizeof(c->webroot)) n = sizeof(c->webroot)-1;
-                memcpy(c->webroot,tmp,n); c->webroot[n]=0;
-            }
-        }
+        /* Web 文件只在模块目录，webroot 由 service.sh 的环境变量指定；忽略 JSON 中残留的旧路径 */
+        (void)tmp;
         int p = json_get_int(json, "port", 8080);
         if (p > 0 && p < 65536) c->port = p;
         int it = json_get_int(json, "pbkdf2_iter", 10000);

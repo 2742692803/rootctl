@@ -11,14 +11,9 @@ DATA=/data/adb/rootctl
 mkdir -p "$DATA" 2>/dev/null
 chmod 0700 "$DATA" 2>/dev/null
 
-# 复制链接：WebUI 文件通过模块目录提供，避免覆盖系统路径
-mkdir -p "$DATA/web" 2>/dev/null
-cp -f "$MODDIR/web/"* "$DATA/web/" 2>/dev/null
-chmod 0644 "$DATA/web/"* 2>/dev/null
-
-# 兼容旧版本配置：把 webroot 从旧路径同步到新路径，避免 WebUI 404
+# 兼容旧版本配置：把 webroot 指向模块目录（Web 文件只在模块目录，/data/adb/rootctl 只放配置）
 if [ -f "$DATA/config.json" ]; then
-    sed -i "s#\"webroot\": *\"[^\"]*\"#\"webroot\": \"$DATA/web\"#" "$DATA/config.json" 2>/dev/null
+    sed -i "s#\"webroot\": *\"[^\"]*\"#\"webroot\": \"$MODDIR/webroot\"#" "$DATA/config.json" 2>/dev/null
 fi
 
 # 确保 adb_keys 存在且权限正确（仅在存在 adbd 时）
@@ -86,7 +81,7 @@ fi
 export ROOTCTL_CONF="$DATA/config.json"
 export ROOTCTL_LOG="$DATA/rootctl.log"
 export ROOTCTL_PID="$DATA/rootctl.pid"
-export ROOTCTL_WEBROOT="$DATA/web"
+export ROOTCTL_WEBROOT="$MODDIR/webroot"
 export ROOTCTL_ADB_KEYS="/data/misc/adb/adb_keys"
 export ROOTCTL_DEVICES_PATH="$DATA/devices.json"
 
