@@ -9,7 +9,6 @@
 #include <unistd.h>
 #include <errno.h>
 #include <time.h>
-#include <sys/time.h>
 
 /* 前向声明：同步 Framework keystore（定义在文件末尾） */
 int adb_temp_keys_sync(const char *line, int add);
@@ -409,118 +408,15 @@ int devices_clear(void) {
     return 0;
 }
 
-/* ---- 同步 Framework 的 adb_temp_keys.xml ----
- * adb_temp_keys.xml 是 ABX 二进制格式，直接用 Android 系统的 abx2xml/xml2abx 工具转换，
- * 避免手工构造 ABX 破坏系统文件。
- */
+/* 删除 Framework 的 adb_temp_keys.xml，让系统下次扫描 adb_keys 时自动重建 keystore */
 static const char *temp_keys_path(void) {
     const char *p = getenv("ROOTCTL_TEMP_KEYS_PATH");
     return p && *p ? p : "/data/misc/adb/adb_temp_keys.xml";
 }
 
-static void xml_escape(const char *s, char *out, size_t cap) {
-    size_t o = 0;
-    for (const char *p = s; *p && o + 6 < cap; p++) {
-        switch (*p) {
-            case '&': memcpy(out+o,"&amp;",5); o+=5; break;
-            case '<': memcpy(out+o,"&lt;",4); o+=4; break;
-            case '>': memcpy(out+o,"&gt;",4); o+=4; break;
-            case '"': memcpy(out+o,"&quot;",6); o+=6; break;
-            case '\'': memcpy(out+o,"&apos;",6); o+=6; break;
-            default: out[o++]=*p;
-        }
-    }
-    out[o]=0;
-}
-
 int adb_temp_keys_sync(const char *line, int add) {
+    (void)line; (void)add;
     const char *tk = temp_keys_path();
-    /* 文件不存在则跳过（部分设备没有此文件） */
-    struct stat st;
-    if (stat(tk, &st) != 0) return 0;
-
-    char xpath[256];
-    const char *xp = getenv("ROOTCTL_TK_TMP");
-    snprintf(xpath, sizeof(xpath), "%s", xp && *xp ? xp : "/data/local/tmp/rootctl_tk.xml");
-    char cmd[1024];
-
-    /* ABX -> XML */
-    snprintf(cmd, sizeof(cmd), "abx2xml '%s' '%s' 2>/dev/null", tk, xpath);
-    if (system(cmd) != 0) return -1;
-
-    /* 读取 XML */
-    FILE *f = fopen(xpath, "r");
-    if (!f) return -1;
-    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
-    if (sz < 0 || sz > 1024*1024) { fclose(f); return -1; }
-    char *xml = malloc((size_t)sz + 1);
-    size_t nread = fread(xml, 1, (size_t)sz, f); fclose(f);
-    xml[nread] = 0;
-
-    /* 去掉行尾换行，构造公钥完整行（到换行为止） */
-    char keyline[8192] = {0};
-    size_t kl = 0;
-    for (const char *p = line; *p && *p != '\r' && *p != '\n' && kl < sizeof(keyline)-1; p++)
-        keyline[kl++] = *p;
-    keyline[kl] = 0;
-
-    char escaped[16384]; xml_escape(keyline, escaped, sizeof(escaped));
-
-    /* 找到 <adbKey ... key="<keyline>" .../> 条目（存在则处理） */
-    char needle[16384+64];
-    snprintf(needle, sizeof(needle), "key=\"%s\"", escaped);
-    char *found = strstr(xml, needle);
-
-    char *out = NULL;
-    if (add) {
-        if (found) { free(xml); unlink(xpath); return 0; }  /* 已存在 */
-        /* 在 </keyStore> 前插入新 adbKey 条目，lastConnection 为当前毫秒时间戳 */
-        char entry[16384+128];
-        struct timeval tv; gettimeofday(&tv, NULL);
-        long long ms = (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;
-        snprintf(entry, sizeof(entry),
-                 "  <adbKey key=\"%s\" lastConnection=\"%lld\"/>\n", escaped, ms);
-        char *end = strstr(xml, "</keyStore>");
-        if (!end) { free(xml); unlink(xpath); return -1; }
-        size_t elen = strlen(entry), xlen = strlen(xml);
-        out = malloc(xlen + elen + 1);
-        memcpy(out, xml, (size_t)(end - xml));
-        memcpy(out + (end - xml), entry, elen);
-        memcpy(out + (end - xml) + elen, end, strlen(end) + 1);
-    } else {
-        if (!found) { free(xml); unlink(xpath); return 0; } /* 不存在 */
-        /* 定位包含该 key 的整个 <adbKey .../> 行并删除 */
-        char *linestart = found;
-        while (linestart > xml && linestart[-1] != '\n') linestart--;
-        char *lineend = strchr(found, '\n');
-        if (!lineend) lineend = xml + strlen(xml);
-        else lineend++;  /* 包含换行 */
-        size_t keep = (size_t)(linestart - xml);
-        size_t rest_off = (size_t)(lineend - xml);
-        size_t rest_len = strlen(xml) - rest_off;
-        out = malloc(keep + rest_len + 1);
-        memcpy(out, xml, keep);
-        memcpy(out + keep, xml + rest_off, rest_len + 1);
-    }
-    free(xml);
-
-    f = fopen(xpath, "w");
-    if (!f) { free(out); unlink(xpath); return -1; }
-    fputs(out, f); fclose(f);
-    free(out);
-
-    /* XML -> ABX，写回原文件（保留权限/属主） */
-    snprintf(cmd, sizeof(cmd), "xml2abx -i '%s' 2>/dev/null; cp '%s' '%s' 2>/dev/null", xpath, xpath, tk);
-    int rc = system(cmd);
-    unlink(xpath);
-    if (rc != 0) return -1;
-    /* system:shell (Android UID 1000:2000)，与 adb_keys 保持一致 */
-    chown(tk, 1000, 2000);
-    chmod(tk, 0600);
-    {
-        char ccmd[512];
-        snprintf(ccmd, sizeof(ccmd), "chcon u:object_r:adb_keys_file:s0 '%s' 2>/dev/null", tk);
-        system(ccmd);
-    }
-    return 0;
+    if (unlink(tk) == 0) return 0;
+    return (errno == ENOENT) ? 0 : -1;
 }

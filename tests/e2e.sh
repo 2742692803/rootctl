@@ -54,27 +54,10 @@ cat > "$TMP/bin/adbd" <<EOF
 #!/bin/sh
 exit 0
 EOF
-# 模拟 abx2xml/xml2abx：测试环境用纯文本 XML 代替 ABX 二进制
-cat > "$TMP/bin/abx2xml" <<EOF
-#!/bin/sh
-# abx2xml input output  -> 直接复制（测试环境 input 本身就是 XML 文本）
-cp "\$1" "\$2" 2>/dev/null
-exit 0
-EOF
-cat > "$TMP/bin/xml2abx" <<EOF
-#!/bin/sh
-# xml2abx -i file -> 原地转换，测试环境保留 XML 不转换
-exit 0
-EOF
-# 注意 adb_temp_keys_sync 调用格式：abx2xml input output（2参数）和 xml2abx -i file
 chmod +x "$TMP/bin/"*
-# 种子 keystore（测试用纯文本 XML）
-cat > "$TMP/temp_keys.xml" <<EOF
-<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
-<keyStore version="1">
-</keyStore>
-EOF
-export ROOTCTL_TEMP_KEYS_PATH="$TMP/temp_keys.xml" ROOTCTL_TK_TMP="$TMP/tk-work.xml"
+# 种子 keystore（测试用占位文件，添加公钥后应被删除）
+echo "seed" > "$TMP/temp_keys.xml"
+export ROOTCTL_TEMP_KEYS_PATH="$TMP/temp_keys.xml"
 export PATH="$TMP/bin:$PATH"
 
 ${CC:-cc} -O2 -Wall -Wextra -std=gnu11 -o "$BIN" src/sha256.c src/config.c src/server.c
