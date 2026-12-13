@@ -13,7 +13,8 @@
     <div class="card">
       <div class="row">
         <div><label>WebUI 监听端口</label><div class="stat" id="s-port">-</div></div>
-        <div><label>ADB TCP 端口</label><div class="stat" id="s-adbport">-</div></div>
+        <div><label>ADB TCP 端口（实际）</label><div class="stat" id="s-adbport">-</div></div>
+        <div><label>adbd 服务状态</label><div class="stat" id="s-adbd">-</div></div>
       </div>
       <div class="row" style="margin-top:16px">
         <div>
@@ -182,7 +183,8 @@ async function load(){
     const s=await api('/api/status');
     document.getElementById('ver').textContent='v'+s.version;
     document.getElementById('s-port').textContent=s.port;
-    document.getElementById('s-adbport').textContent=s.adb_port||'未启用';
+    document.getElementById('s-adbport').textContent=s.adb_port||'未监听';
+    document.getElementById('s-adbd').textContent=s.adbd_running?'运行中':'已停止';
     const c=await api('/api/config');
     document.getElementById('c-port').value=c.port;
     document.getElementById('c-bind').value=c.bind;
@@ -195,6 +197,7 @@ async function load(){
     document.getElementById('adb-mode').value = a.mode||'tcp';
     document.getElementById('d-mode').textContent = a.mode==='usb'?'USB':'TCP/IP';
     document.getElementById('d-port').textContent = a.mode==='usb'?'—':(a.adb_port||'—');
+    document.getElementById('s-adbd').textContent = a.adbd_running?'运行中':'已停止';
     await loadDevices();
   }catch(e){
     /* e===0 表示 401 已跳转到登录页 */
@@ -205,7 +208,9 @@ async function loadDevices(){
   try{
     const list=await api('/api/devices');
     const box=document.getElementById('devlist');
-    document.getElementById('d-count').textContent = Array.isArray(list)?list.length:'0';
+    /* 设备数量以 /api/status 的 key_count 为准（直接读 /data/misc/adb/adb_keys 行数） */
+    const st = await api('/api/status');
+    document.getElementById('d-count').textContent = st.key_count;
     if(!Array.isArray(list)||list.length===0){box.innerHTML='<div class="hint">暂无授权设备</div>';return}
     box.innerHTML=list.map(d=>
       '<div class="dev-item"><div class="dev-info"><div class="dev-name">'+esc(d.name)+'</div>'+

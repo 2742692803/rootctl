@@ -259,48 +259,46 @@ static int adb_enabled_get(void) {
     return (v == 1) ? 1 : 0;
 }
 
-/* 读取 ADB 调试方式：返回 "tcp"（默认）或 "usb" */
-static const char *adb_mode_get(void) {
-    static char mode[16] = "tcp";
-    FILE *f = fopen(g_adb_mode_file, "r");
-    if (f) {
-        char buf[32] = {0};
-        if (fgets(buf, sizeof(buf), f)) {
-            if (strncmp(buf, "usb", 3) == 0) snprintf(mode, sizeof(mode), "usb");
-            else snprintf(mode, sizeof(mode), "tcp");
-        }
-        fclose(f);
-    }
-    return mode;
+/* 从系统属性读取 adbd 当前 TCP 端口（0/空=USB 模式，未监听 TCP） */
+static int adb_prop_port_get(void) {
+    FILE *f = popen("getprop service.adb.tcp.port 2>/dev/null", "r");
+    if (!f) return 0;
+    char buf[32] = {0};
+    if (!fgets(buf, sizeof(buf), f)) { pclose(f); return 0; }
+    pclose(f);
+    int v = atoi(buf);
+    return (v > 0 && v < 65536) ? v : 0;
 }
 
-/* 读取已配置的 adbd TCP 端口（service.sh 与 WebUI 写入的文件为准） */
-static int adb_prop_port_get(void) {
-    FILE *f = fopen(g_adb_port_file, "r");
+/* 调试方式根据设备实际属性判断：端口>0=TCP，否则=USB */
+static const char *adb_mode_get(void) {
+    return adb_prop_port_get() > 0 ? "tcp" : "usb";
+}
+
+/* adbd 是否在运行（读取 init.svc.adbd 实际状态） */
+static int adbd_running_get(void) {
+    FILE *f = popen("getprop init.svc.adbd 2>/dev/null", "r");
     if (!f) return 0;
-    int v = 0;
-    if (fscanf(f, "%d", &v) != 1 || v <= 0 || v >= 65536) v = 0;
-    fclose(f);
-    return v;
+    char buf[32] = {0};
+    if (!fgets(buf, sizeof(buf), f)) { pclose(f); return 0; }
+    pclose(f);
+    return strncmp(buf, "running", 7) == 0 ? 1 : 0;
 }
 
 /* 处理已认证的 API */
 static void handle_api(int fd, const char *method, const char *path, const char *body) {
     if (!strcmp(path, "/api/status")) {
-        int adb_port = 0;
-        FILE *pf = fopen(g_adb_port_file, "r");
-        if (pf) { if (fscanf(pf, "%d", &adb_port) != 1) adb_port = 0; fclose(pf); }
         char js[512];
         snprintf(js, sizeof(js),
             "{\"ok\":true,\"version\":\"1.0.0\",\"port\":%d,\"key_count\":%d,"
-            "\"adb_port\":%d}",
-            g_conf.port, adb_keys_count(), adb_port);
+            "\"adb_port\":%d,\"adbd_running\":%d}",
+            g_conf.port, adb_keys_count(), adb_prop_port_get(), adbd_running_get());
         send_json(fd,200,js,NULL);
     } else if (!strcmp(method,"GET") && !strcmp(path, "/api/adb")) {
         char js[256];
         snprintf(js, sizeof(js),
-            "{\"ok\":true,\"adb_enabled\":%d,\"adb_port\":%d,\"mode\":\"%s\"}",
-            adb_enabled_get(), adb_prop_port_get(), adb_mode_get());
+            "{\"ok\":true,\"adb_enabled\":%d,\"adb_port\":%d,\"mode\":\"%s\",\"adbd_running\":%d}",
+            adb_enabled_get(), adb_prop_port_get(), adb_mode_get(), adbd_running_get());
         send_json(fd,200,js,NULL);
     } else if (!strcmp(method,"POST") && !strcmp(path, "/api/adb")) {
         /* 支持分别或同时设置：{"adb_enabled":1}、{"adb_port":5555}、{"mode":"tcp|usb"} */
@@ -331,8 +329,10 @@ static void handle_api(int fd, const char *method, const char *path, const char 
                        "setprop persist.adb.tcp.port 0 2>/dev/null");
                 logmsg("ADB 调试方式切换为 USB");
             } else {
-                /* TCP 模式：恢复端口属性 */
-                int p = adb_prop_port_get();
+                /* TCP 模式：从配置文件读取用户期望的端口（实际属性此时可能是 0） */
+                int p = 0;
+                FILE *pf = fopen(g_adb_port_file, "r");
+                if (pf) { if (fscanf(pf, "%d", &p) != 1) p = 0; fclose(pf); }
                 if (p <= 0) p = 5555;
                 snprintf(cmd, sizeof(cmd), "setprop service.adb.tcp.port %d 2>/dev/null; "
                          "setprop persist.adb.tcp.port %d 2>/dev/null", p, p);

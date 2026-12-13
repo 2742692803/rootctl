@@ -27,6 +27,35 @@ export ROOTCTL_CONF="$TMP/config.json" ROOTCTL_WEBROOT="$TMP/webroot" \
        ROOTCTL_ADB_PORT_FILE="$TMP/adb_port" ROOTCTL_ADB_MODE_FILE="$TMP/adb_mode" \
        ROOTCTL_ADB_ENABLED_FILE="$TMP/adb_enabled" ROOTCTL_DEVICES_PATH="$TMP/devices.json"
 : > "$TMP/adb/adb_keys"
+echo 5555 > "$TMP/adb_port"
+
+# 模拟 Android 系统命令，让"读取设备实际情况"的 API 在测试环境可用
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/getprop" <<EOF
+#!/bin/sh
+case "\$1" in
+  service.adb.tcp.port) cat "$TMP/adb_port" 2>/dev/null || echo 0 ;;
+  init.svc.adbd) echo running ;;
+  *) echo "" ;;
+esac
+EOF
+cat > "$TMP/bin/setprop" <<EOF
+#!/bin/sh
+[ "\$1" = "service.adb.tcp.port" ] && echo "\$2" > "$TMP/adb_port"
+exit 0
+EOF
+cat > "$TMP/bin/settings" <<EOF
+#!/bin/sh
+if [ "\$1" = "get" ]; then cat "$TMP/adb_enabled" 2>/dev/null || echo 1
+elif [ "\$1" = "put" ]; then echo "\$4" > "$TMP/adb_enabled"; fi
+exit 0
+EOF
+cat > "$TMP/bin/adbd" <<EOF
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$TMP/bin/"*
+export PATH="$TMP/bin:$PATH"
 
 ${CC:-cc} -O2 -Wall -Wextra -std=gnu11 -o "$BIN" src/sha256.c src/config.c src/server.c
 "$BIN" "$ROOTCTL_CONF" & PID=$!
