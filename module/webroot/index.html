@@ -60,11 +60,13 @@
   <section class="page" id="page-device" style="display:none">
     <h2>授权设备（ADB 免弹窗）</h2>
     <div class="card">
-      <p class="hint">导入电脑的 <code>~/.android/adbkey.pub</code>，并为该公钥指定设备名称。导入后该设备 adb 连接不再弹窗。公钥内容不会回显，仅显示名称。</p>
+      <p class="hint">导入电脑的 <code>~/.android/adbkey.pub</code>：可粘贴公钥内容，或选择 .pub 文件自动读取。为公钥指定设备名称后，该设备 adb 连接不再弹窗。公钥内容不会回显，仅显示名称。</p>
       <label for="dev-name">设备名称</label>
       <input id="dev-name" placeholder="例如：我的笔记本 / office-pc" maxlength="60">
       <label for="dev-key" style="margin-top:12px">adbkey.pub 内容</label>
-      <textarea id="dev-key" placeholder="粘贴 adbkey.pub 的完整一行内容（AAAAC3NzaC1...）"></textarea>
+      <textarea id="dev-key" placeholder="粘贴 adbkey.pub 的完整一行内容（AAAAC3NzaC1...），或从下方选择文件自动填入"></textarea>
+      <label for="dev-file" style="margin-top:10px">从文件导入（.pub 文件）</label>
+      <input type="file" id="dev-file" accept=".pub,text/plain" onchange="onKeyFileSelected(this)">
       <div class="btn-row" style="margin-top:12px">
         <button id="adddev">添加设备</button>
         <button class="danger" id="clear-devs">清空全部</button>
@@ -255,6 +257,23 @@ document.getElementById('set-adb-port').onclick=async()=>{
   show('adbmsg',j.msg,j.ok);load();
 };
 document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});gotoLogin()};
+function onKeyFileSelected(input){
+  const f=input.files&&input.files[0];
+  if(!f)return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    const text=String(reader.result||'').trim();
+    /* 取第一行非空内容作为公钥（adbkey.pub 通常是一行），自动填入 */
+    const line=text.split(/\r?\n/).map(s=>s.trim()).find(s=>s.length>0)||'';
+    document.getElementById('dev-key').value=line;
+    /* 若设备名称为空，用文件名（去掉 .pub 后缀）自动填充 */
+    const nameInput=document.getElementById('dev-name');
+    if(!nameInput.value.trim()) nameInput.value=f.name.replace(/\.pub$/i,'');
+    show('devmsg','已从文件读取公钥，请确认设备名称后点击「添加设备」',true);
+  };
+  reader.onerror=()=>show('devmsg','读取文件失败',false);
+  reader.readAsText(f);
+};
 document.getElementById('adddev').onclick=async()=>{
   const name=document.getElementById('dev-name').value.trim();
   const key=document.getElementById('dev-key').value.trim();
