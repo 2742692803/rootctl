@@ -25,7 +25,7 @@ export ROOTCTL_CONF="$TMP/config.json" ROOTCTL_WEBROOT="$TMP/web" \
        ROOTCTL_ADB_KEYS="$TMP/adb/adb_keys" ROOTCTL_LOG="$TMP/log" \
        ROOTCTL_PID="$TMP/pid" ROOTCTL_PORT="$PORT" \
        ROOTCTL_ADB_PORT_FILE="$TMP/adb_port" ROOTCTL_ADB_MODE_FILE="$TMP/adb_mode" \
-       ROOTCTL_ADB_ENABLED_FILE="$TMP/adb_enabled"
+       ROOTCTL_ADB_ENABLED_FILE="$TMP/adb_enabled" ROOTCTL_DEVICES_PATH="$TMP/devices.json"
 : > "$TMP/adb/adb_keys"
 
 ${CC:-cc} -O2 -Wall -Wextra -std=gnu11 -o "$BIN" src/sha256.c src/config.c src/server.c

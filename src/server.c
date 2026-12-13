@@ -213,7 +213,21 @@ static int json_str(const char *json, const char *key, char *out, size_t outsz) 
             if (c=='n') out[i++]='\n';
             else if (c=='r') out[i++]='\r';
             else if (c=='t') out[i++]='\t';
-            else if (c=='u' && strlen(p)>=5) { p+=4; out[i++]='?'; }
+            else if (c=='u' && strlen(p)>=5) {
+                /* 解码 \uXXXX 为 UTF-8（含代理对） */
+                unsigned int cp = 0;
+                for (int k=1;k<=4;k++){ char h=p[k]; cp <<= 4; cp |= (h>='0'&&h<='9')?(h-'0'):((h|32)-'a'+10); }
+                p += 4;
+                if (cp >= 0xD800 && cp <= 0xDBFF && p[1]=='\\' && p[2]=='u') {
+                    unsigned int lo = 0;
+                    for (int k=3;k<=6;k++){ char h=p[k]; lo <<= 4; lo |= (h>='0'&&h<='9')?(h-'0'):((h|32)-'a'+10); }
+                    if (lo >= 0xDC00 && lo <= 0xDFFF) { cp = 0x10000 + ((cp-0xD800)<<10) + (lo-0xDC00); p += 6; }
+                }
+                if (cp < 0x80) out[i++] = (char)cp;
+                else if (cp < 0x800) { out[i++]=(char)(0xC0|(cp>>6)); out[i++]=(char)(0x80|(cp&0x3F)); }
+                else if (cp < 0x10000) { out[i++]=(char)(0xE0|(cp>>12)); out[i++]=(char)(0x80|((cp>>6)&0x3F)); out[i++]=(char)(0x80|(cp&0x3F)); }
+                else { out[i++]=(char)(0xF0|(cp>>18)); out[i++]=(char)(0x80|((cp>>12)&0x3F)); out[i++]=(char)(0x80|((cp>>6)&0x3F)); out[i++]=(char)(0x80|(cp&0x3F)); }
+            }
             else out[i++]=c;
             p++;
         } else out[i++]=*p++;
@@ -361,22 +375,54 @@ static void handle_api(int fd, const char *method, const char *path, const char 
             send_json(fd,200,"{\"ok\":true,\"msg\":\"密码已修改\"}",NULL);
             logmsg("密码已修改");
         }
+    } else if (!strcmp(method,"GET") && !strcmp(path,"/api/devices")) {
+        char buf[32768];
+        devices_list(buf, sizeof(buf));
+        send_json(fd,200,buf,NULL);
+    } else if (!strcmp(method,"POST") && !strcmp(path,"/api/devices/add")) {
+        char key[8192]={0}, name[128]={0};
+        if (!json_str(body,"key",key,sizeof(key)) || !json_str(body,"name",name,sizeof(name)) || !name[0]) {
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"缺少 name 或 key 参数\"}",NULL);
+        } else if (!adb_key_line_valid(key)) {
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"无效的 adbkey.pub 格式（需 mincrypt base64，524字节）\"}",NULL);
+        } else {
+            int r = devices_add(name, key);
+            if (r == -2) send_json(fd,400,"{\"ok\":false,\"msg\":\"该公钥已存在\"}",NULL);
+            else if (r == -3) send_json(fd,400,"{\"ok\":false,\"msg\":\"设备数量已达上限\"}",NULL);
+            else if (r != 0) send_json(fd,500,"{\"ok\":false,\"msg\":\"写入设备失败\"}",NULL);
+            else {
+                send_json(fd,200,"{\"ok\":true,\"msg\":\"设备已添加，公钥不回显\"}",NULL);
+                logmsg("添加授权设备: %s", name);
+            }
+        }
+    } else if (!strcmp(method,"POST") && !strcmp(path,"/api/devices/remove")) {
+        char hash[32]={0};
+        if (!json_str(body,"hash",hash,sizeof(hash)) || !hash[0]) {
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"缺少 hash 参数\"}",NULL);
+        } else if (devices_remove(hash) != 0) {
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"未找到该设备\"}",NULL);
+        } else {
+            send_json(fd,200,"{\"ok\":true,\"msg\":\"设备已移除\"}",NULL);
+            logmsg("移除授权设备: %s", hash);
+        }
+    } else if (!strcmp(method,"POST") && !strcmp(path,"/api/devices/clear")) {
+        if (devices_clear()!=0) send_json(fd,500,"{\"ok\":false,\"msg\":\"清空失败\"}",NULL);
+        else { send_json(fd,200,"{\"ok\":true,\"msg\":\"已清空全部授权设备\"}",NULL); logmsg("清空授权设备"); }
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/keys/add")) {
+        /* 兼容旧接口：无名称时自动生成 */
         char key[8192]={0};
         if (!json_str(body,"key",key,sizeof(key))) {
             send_json(fd,400,"{\"ok\":false,\"msg\":\"缺少 key 参数\"}",NULL);
         } else if (!adb_key_line_valid(key)) {
-            send_json(fd,400,"{\"ok\":false,\"msg\":\"无效的 adbkey.pub 格式（需 mincrypt base64，524字节）\"}",NULL);
+            send_json(fd,400,"{\"ok\":false,\"msg\":\"无效的 adbkey.pub 格式\"}",NULL);
         } else if (adb_keys_append(key) != 0) {
             send_json(fd,500,"{\"ok\":false,\"msg\":\"写入 adb_keys 失败\"}",NULL);
         } else {
-            send_json(fd,200,"{\"ok\":true,\"msg\":\"密钥已导入，现在 ADB 连接应不再弹窗\"}",NULL);
-            logmsg("导入 ADB 公钥成功");
+            send_json(fd,200,"{\"ok\":true,\"msg\":\"密钥已导入\"}",NULL);
         }
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/keys/clear")) {
         if (adb_keys_clear()!=0) send_json(fd,500,"{\"ok\":false,\"msg\":\"清空失败\"}",NULL);
         else send_json(fd,200,"{\"ok\":true,\"msg\":\"已清空全部授权密钥\"}",NULL);
-        logmsg("清空 ADB 授权密钥");
     } else {
         send_json(fd,404,"{\"ok\":false,\"msg\":\"未知接口\"}",NULL);
     }
@@ -490,6 +536,8 @@ static void handle_conn(int fd) {
 }
 
 int main(int argc, char **argv) {
+    const char *dp = getenv("ROOTCTL_DEVICES_PATH");
+    if (dp && *dp) setenv("ROOTCTL_DEVICES_PATH", dp, 1);  /* 透传给 config.c（同进程已可见，显式设置便于子进程） */
     const char *conf_path = getenv("ROOTCTL_CONF");
     g_conf_path = conf_path && *conf_path ? conf_path : CONF_PATH_DEFAULT;
     if (argc > 1 && argv[1][0] != '-') g_conf_path = argv[1];

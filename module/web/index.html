@@ -1,102 +1,147 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>rootctl 管理面板</title><link rel="stylesheet" href="/style.css">
 </head><body>
 <div class="wrap">
   <div class="top"><div><h1>rootctl <span class="tag" id="ver">...</span></h1><div class="sub">局域网 Root 模块管理面板</div></div>
     <a href="#" id="logout">退出登录</a></div>
 
-  <div class="msg ok" id="ann"></div>
-
-  <h2>运行状态</h2>
-  <div class="card">
-    <div class="row">
-      <div><label>WebUI 监听端口</label><div id="s-port" style="font-size:20px">-</div></div>
-      <div><label>ADB TCP 端口</label><div id="s-adbport" style="font-size:20px">-</div></div>
-    </div>
-    <div class="row" style="margin-top:16px">
-      <div>
-        <label>USB 调试（ADB 总开关）</label>
-        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:15px;color:var(--fg)">
-          <input type="checkbox" id="adb-en" style="width:auto" onchange="toggleAdb(this.checked)">
-          <span id="adb-en-label">读取中...</span>
-        </label>
+  <!-- ============ ADB 页 ============ -->
+  <section class="page" id="page-adb">
+    <h2>运行状态</h2>
+    <div class="card">
+      <div class="row">
+        <div><label>WebUI 监听端口</label><div class="stat" id="s-port">-</div></div>
+        <div><label>ADB TCP 端口</label><div class="stat" id="s-adbport">-</div></div>
       </div>
-      <div>
-        <label for="adb-port-input">ADB TCP 端口（改后立即生效并开机保留）</label>
-        <div class="btn-row" style="margin-top:2px">
-          <input id="adb-port-input" type="number" min="1" max="65535" placeholder="5555" style="max-width:140px">
-          <button class="sec" id="set-adb-port">设置端口</button>
+      <div class="row" style="margin-top:16px">
+        <div>
+          <label>USB 调试（ADB 总开关）</label>
+          <label class="switch-line">
+            <input type="checkbox" id="adb-en" onchange="toggleAdb(this.checked)">
+            <span id="adb-en-label">读取中...</span>
+          </label>
+        </div>
+        <div>
+          <label for="adb-port-input">ADB TCP 端口（立即生效并开机保留）</label>
+          <div class="btn-row" style="margin-top:2px">
+            <input id="adb-port-input" type="number" min="1" max="65535" placeholder="5555" style="max-width:140px">
+            <button class="sec" id="set-adb-port">设置端口</button>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="row" style="margin-top:16px">
-      <div>
-        <label>调试方式（切换会重启 adbd）</label>
-        <div class="btn-row" style="margin-top:2px">
-          <select id="adb-mode" style="max-width:180px" onchange="switchMode(this.value)">
+      <div class="row" style="margin-top:16px">
+        <div>
+          <label>调试方式（切换会重启 adbd）</label>
+          <select id="adb-mode" style="max-width:200px" onchange="switchMode(this.value)">
             <option value="tcp">ADB over TCP/IP</option>
             <option value="usb">ADB over USB</option>
           </select>
         </div>
       </div>
+      <p class="hint">TCP/IP 模式通过网络；USB 模式仅通过 USB 线。切换会重启 adbd，当前 adb 连接可能中断。</p>
+      <div class="msg ok" id="adbmsg"></div>
     </div>
-    <p class="hint">TCP/IP 模式通过网络（端口见上）；USB 模式仅通过 USB 线连接。切换会重启 adbd，当前 adb 连接可能中断。</p>
-    <div class="msg ok" id="adbmsg"></div>
-  </div>
 
-  <h2>ADB 免弹窗授权（RSA 公钥）</h2>
-  <div class="card">
-    <p class="hint">导入电脑上的 <code>~/.android/adbkey.pub</code> 内容（以 <code>AAAAC3NzaC1...</code> 开头的一行）。导入后该电脑 adb 连接将不再弹出授权对话框。密钥写入 <code>/data/misc/adb/adb_keys</code>（0600, shell:shell）。</p>
-    <label for="key">adbkey.pub 内容</label>
-    <textarea id="key" placeholder="粘贴 adbkey.pub 的完整一行内容，可含末尾 user@host 注释"></textarea>
-    <div class="row" style="margin-top:12px">
-      <div class="btn-row">
-        <button id="addkey">导入密钥</button>
-        <button class="danger" id="clearkeys">清空全部</button>
+    <h2>已配置的设备</h2>
+    <div class="card">
+      <p class="hint">此处显示 ADB 当前正在监听的配置（TCP/USB 模式、端口）。授权设备请在「设备」页管理。</p>
+      <div class="row">
+        <div><label>调试方式</label><div class="stat" id="d-mode">-</div></div>
+        <div><label>监听端口</label><div class="stat" id="d-port">-</div></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>ADB 总开关</label><div class="stat" id="d-enabled">-</div></div>
       </div>
     </div>
-    <div class="msg ok" id="kmsg"></div>
-  </div>
+  </section>
 
-  <h2>配置</h2>
-  <div class="card">
-    <div class="row">
-      <div><label>监听端口</label><input id="c-port" type="number" min="1" max="65535"></div>
-      <div><label>监听地址</label><input id="c-bind" placeholder="0.0.0.0"></div>
+  <!-- ============ 设备页 ============ -->
+  <section class="page" id="page-device" style="display:none">
+    <h2>授权设备（ADB 免弹窗）</h2>
+    <div class="card">
+      <p class="hint">导入电脑的 <code>~/.android/adbkey.pub</code>，并为该公钥指定设备名称。导入后该设备 adb 连接不再弹窗。公钥内容不会回显，仅显示名称。</p>
+      <label for="dev-name">设备名称</label>
+      <input id="dev-name" placeholder="例如：我的笔记本 / office-pc" maxlength="60">
+      <label for="dev-key" style="margin-top:12px">adbkey.pub 内容</label>
+      <textarea id="dev-key" placeholder="粘贴 adbkey.pub 的完整一行内容（AAAAC3NzaC1...）"></textarea>
+      <div class="btn-row" style="margin-top:12px">
+        <button id="adddev">添加设备</button>
+        <button class="danger" id="clear-devs">清空全部</button>
+      </div>
+      <div class="msg ok" id="devmsg"></div>
     </div>
-    <div class="row" style="margin-top:12px">
-      <div><label>Web 文件目录</label><input id="c-webroot"></div>
-      <div><label>登录超时（秒，0=不过期）</label><input id="c-timeout" type="number" min="0" max="2592000" placeholder="3600"></div>
-    </div>
-    <p class="hint">超时后需重新输入密码；例如 1800=30分钟，3600=1小时，0=永不超时（直到手动退出或重启手机）。每次重启手机所有会话自动退出。</p>
-    <div style="margin-top:14px"><button id="savecfg">保存配置（端口/目录重启生效，超时立即生效）</button></div>
-    <div class="msg ok" id="cmsg"></div>
-  </div>
 
-  <h2>安全</h2>
-  <div class="card">
-    <label for="np">修改管理密码（至少 6 位）</label>
-    <div class="row">
-      <div><input id="np" type="password" placeholder="新密码"></div>
-      <div class="btn-row"><button id="chpass">修改密码</button></div>
+    <h2>设备列表</h2>
+    <div class="card">
+      <div id="devlist" class="devlist"><div class="hint">加载中...</div></div>
     </div>
-    <div class="msg ok" id="pmsg"></div>
-  </div>
+  </section>
 
-  <h2>使用说明</h2>
-  <div class="card" style="font-size:13px;color:var(--mut)">
-    <p>1. 手机安装模块并重启后，用浏览器访问 <code>http://手机IP:端口</code>。</p>
-    <p>2. 首次登录请使用安装时设定的初始密码，登录后请立即在「安全」页修改。</p>
-    <p>3. 在电脑执行 <code>adb keygen ~/.android/adbkey</code> 生成密钥，把生成的 <code>~/.android/adbkey.pub</code> 内容粘贴到上方导入。</p>
-    <p>4. 之后电脑 <code>adb connect 手机IP:5555</code> 或 USB 连接均不再弹窗。</p>
-  </div>
+  <!-- ============ 设置页 ============ -->
+  <section class="page" id="page-settings" style="display:none">
+    <h2>配置</h2>
+    <div class="card">
+      <div class="row">
+        <div><label>监听端口</label><input id="c-port" type="number" min="1" max="65535"></div>
+        <div><label>监听地址</label><input id="c-bind" placeholder="0.0.0.0"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Web 文件目录</label><input id="c-webroot"></div>
+        <div><label>登录超时（秒，0=不过期）</label><input id="c-timeout" type="number" min="0" max="2592000" placeholder="3600"></div>
+      </div>
+      <p class="hint">超时后需重新输入密码；0=永不超时（直到手动退出或重启手机）。</p>
+      <div style="margin-top:14px"><button id="savecfg">保存配置（端口/目录重启生效，超时立即生效）</button></div>
+      <div class="msg ok" id="cmsg"></div>
+    </div>
+
+    <h2>安全</h2>
+    <div class="card">
+      <label for="np">修改管理密码（至少 6 位）</label>
+      <div class="row">
+        <div><input id="np" type="password" placeholder="新密码"></div>
+        <div class="btn-row"><button id="chpass">修改密码</button></div>
+      </div>
+      <div class="msg ok" id="pmsg"></div>
+    </div>
+
+    <h2>使用说明</h2>
+    <div class="card" style="font-size:13px;color:var(--mut)">
+      <p>1. 手机安装模块并重启后，浏览器访问 <code>http://手机IP:端口</code>。</p>
+      <p>2. 首次登录请使用安装时设定的初始密码，登录后请立即在「设置 → 安全」页修改。</p>
+      <p>3. 在「ADB」页开启 USB 调试、切换 TCP/IP 或 USB 模式、设置端口。</p>
+      <p>4. 在「设备」页导入电脑的 <code>adbkey.pub</code> 并命名，之后该电脑 adb 连接不再弹窗。</p>
+      <p>5. 在电脑执行 <code>adb connect 手机IP:端口</code> 或 <code>adb usb</code> 连接。</p>
+    </div>
+  </section>
 </div>
+
+<!-- 底部导航栏 -->
+<nav class="bottom-nav">
+  <button class="nav-item active" data-page="adb" onclick="switchPage('adb')">
+    <span class="nav-icon">⌘</span><span>ADB</span>
+  </button>
+  <button class="nav-item" data-page="device" onclick="switchPage('device')">
+    <span class="nav-icon">▣</span><span>设备</span>
+  </button>
+  <button class="nav-item" data-page="settings" onclick="switchPage('settings')">
+    <span class="nav-icon">⚙</span><span>设置</span>
+  </button>
+</nav>
+
 <script>
 const XW = {'Content-Type':'application/json','X-Requested-With':'rootctl'};
 function show(id, msg, ok=true){const e=document.getElementById(id);e.textContent=msg;e.className='msg '+(ok?'ok':'err');e.style.display='block';setTimeout(()=>e.style.display='none',5000)}
 async function api(path, opt={}){const r=await fetch(path,opt);if(r.status===401){location.href='/login.html';throw 0}return r.json()}
+
+function switchPage(name){
+  document.querySelectorAll('.page').forEach(p=>p.style.display='none');
+  document.getElementById('page-'+name).style.display='block';
+  document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active', b.dataset.page===name));
+  window.scrollTo(0,0);
+}
+
 async function load(){
   try{
     const s=await api('/api/status');
@@ -109,13 +154,37 @@ async function load(){
     document.getElementById('c-webroot').value=c.webroot;
     document.getElementById('c-timeout').value=c.session_timeout;
     const a=await api('/api/adb');
-    const cb=document.getElementById('adb-en');
-    cb.checked = a.adb_enabled===1;
+    document.getElementById('adb-en').checked = a.adb_enabled===1;
     document.getElementById('adb-en-label').textContent = a.adb_enabled===1?'已开启':'已关闭';
     document.getElementById('adb-port-input').value = a.adb_port||'';
     document.getElementById('adb-mode').value = a.mode||'tcp';
+    document.getElementById('d-mode').textContent = a.mode==='usb'?'USB':'TCP/IP';
+    document.getElementById('d-port').textContent = a.mode==='usb'?'—':(a.adb_port||'—');
+    document.getElementById('d-enabled').textContent = a.adb_enabled===1?'开启':'关闭';
+    await loadDevices();
   }catch(e){}
 }
+
+async function loadDevices(){
+  try{
+    const list=await api('/api/devices');
+    const box=document.getElementById('devlist');
+    if(!Array.isArray(list)||list.length===0){box.innerHTML='<div class="hint">暂无授权设备</div>';return}
+    box.innerHTML=list.map(d=>
+      '<div class="dev-item"><div class="dev-info"><div class="dev-name">'+esc(d.name)+'</div>'+
+      '<div class="dev-hash">ID: '+esc(d.hash)+'</div></div>'+
+      '<button class="danger dev-del" onclick="removeDevice(\''+esc(d.hash)+'\')">删除</button></div>'
+    ).join('');
+  }catch(e){}
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+async function removeDevice(hash){
+  if(!confirm('确定删除该授权设备？该电脑连接将需要重新授权。'))return;
+  const j=await (await fetch('/api/devices/remove',{method:'POST',headers:XW,body:JSON.stringify({hash})})).json();
+  show('devmsg',j.msg,j.ok);loadDevices();
+}
+
 async function switchMode(mode){
   if(!confirm('确定切换调试方式到 '+(mode==='tcp'?'TCP/IP':'USB')+'？adbd 将重启，当前 adb 连接可能中断。')){load();return}
   const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({mode:mode})})).json();
@@ -123,9 +192,7 @@ async function switchMode(mode){
   setTimeout(load,1500);
 }
 async function toggleAdb(on){
-  if(!confirm((on?'确定开启':'确定关闭')+' USB 调试？'+(on?'':'关闭后 ADB 连接将断开。'))) {
-    load(); return;
-  }
+  if(!confirm((on?'确定开启':'确定关闭')+' USB 调试？'+(on?'':'关闭后 ADB 连接将断开。'))){load();return}
   const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({adb_enabled:on?1:0})})).json();
   show('adbmsg',j.msg,j.ok);load();
 }
@@ -137,15 +204,19 @@ document.getElementById('set-adb-port').onclick=async()=>{
   show('adbmsg',j.msg,j.ok);load();
 };
 document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});location.href='/login.html'};
-document.getElementById('addkey').onclick=async()=>{
-  const key=document.getElementById('key').value.trim();
-  if(!key)return show('kmsg','请先粘贴密钥',false);
-  const r=await fetch('/api/keys/add',{method:'POST',headers:XW,body:JSON.stringify({key})});
-  const j=await r.json();show('kmsg',j.msg,j.ok);if(j.ok){document.getElementById('key').value='';load()}
+document.getElementById('adddev').onclick=async()=>{
+  const name=document.getElementById('dev-name').value.trim();
+  const key=document.getElementById('dev-key').value.trim();
+  if(!name)return show('devmsg','请填写设备名称',false);
+  if(!key)return show('devmsg','请粘贴 adbkey.pub 内容',false);
+  const j=await (await fetch('/api/devices/add',{method:'POST',headers:XW,body:JSON.stringify({name,key})})).json();
+  show('devmsg',j.msg,j.ok);
+  if(j.ok){document.getElementById('dev-name').value='';document.getElementById('dev-key').value='';loadDevices()}
 };
-document.getElementById('clearkeys').onclick=async()=>{
-  if(!confirm('确定清空所有已授权密钥？此操作会导致所有电脑需要重新授权。'))return;
-  const j=await (await fetch('/api/keys/clear',{method:'POST',headers:XW})).json();show('kmsg',j.msg,j.ok);load();
+document.getElementById('clear-devs').onclick=async()=>{
+  if(!confirm('确定清空所有授权设备？所有电脑连接将需要重新授权。'))return;
+  const j=await (await fetch('/api/devices/clear',{method:'POST',headers:XW})).json();
+  show('devmsg',j.msg,j.ok);loadDevices();
 };
 document.getElementById('savecfg').onclick=async()=>{
   const body=JSON.stringify({port:+document.getElementById('c-port').value,bind:document.getElementById('c-bind').value,webroot:document.getElementById('c-webroot').value,session_timeout:+document.getElementById('c-timeout').value});

@@ -61,16 +61,30 @@ s, j = req("/api/config", {"port": 8080}, csrf=False)
 assert s == 403, (s, j)
 print("  [ok] CSRF 防护生效")
 
-# 7. 导入无效密钥
-s, j = req("/api/keys/add", {"key": "not-a-key"})
+# 7. 设备接口：无效密钥
+s, j = req("/api/devices/add", {"name": "测试机", "key": "not-a-key"})
 assert s == 400, (s, j)
 print("  [ok] 无效密钥被拒绝")
+s, j = req("/api/devices/add", {"key": "xxx"})
+assert s == 400, (s, j)
+print("  [ok] 缺少设备名称被拒绝")
 
-# 8. 导入真实 adbkey.pub
+# 8. 添加真实设备（带名称）
 key = open(os.environ["TEST_ADB_PUB"]).read().strip()
-s, j = req("/api/keys/add", {"key": key})
+s, j = req("/api/devices/add", {"name": "测试笔记本", "key": key})
 assert s == 200 and j["ok"], (s, j)
-print("  [ok] 有效 adbkey.pub 导入成功")
+print("  [ok] 设备添加成功")
+
+s, j = req("/api/devices")
+assert j and len(j) == 1 and j[0]["name"] == "测试笔记本" and "key" not in j[0] and "pub" not in j[0], j
+dev_hash = j[0]["hash"]
+assert len(dev_hash) == 16, j
+print("  [ok] 设备列表仅含名称与 ID，公钥不回显")
+
+# 8a. 重复添加同一公钥
+s, j = req("/api/devices/add", {"name": "另一台", "key": key})
+assert s == 400, (s, j)
+print("  [ok] 重复公钥被拒绝")
 
 s, j = req("/api/status")
 assert j["ok"] and j["key_count"] == 1, j
@@ -132,17 +146,23 @@ with opener2.open(r, timeout=5) as f:
     assert json.loads(f.read().decode())["ok"]
 print("  [ok] 密码修改后新密码可登录")
 
-# 11. 清空密钥（用新会话，旧会话已 logout）
-r = urllib.request.Request(BASE + "/api/keys/clear", data=b"{}",
-                           headers={"Content-Type": "application/json", "X-Requested-With": "rootctl"})
-with opener2.open(r, timeout=5) as f:
-    j = json.loads(f.read().decode())
+# 11. 删除单个设备（用新会话，旧会话已 logout）
+def req2(path, data):
+    r = urllib.request.Request(BASE + path, data=json.dumps(data).encode(),
+                               headers={"Content-Type": "application/json", "X-Requested-With": "rootctl"})
+    with opener2.open(r, timeout=5) as f:
+        return json.loads(f.read().decode())
+j = req2("/api/devices/remove", {"hash": dev_hash})
 assert j["ok"], j
-r2 = urllib.request.Request(BASE + "/api/status")
+r2 = urllib.request.Request(BASE + "/api/devices")
 with opener2.open(r2, timeout=5) as f:
-    j2 = json.loads(f.read().decode())
-assert j2["key_count"] == 0, j2
-print("  [ok] 清空密钥")
+    lst = json.loads(f.read().decode())
+assert len(lst) == 0, lst
+r3 = urllib.request.Request(BASE + "/api/status")
+with opener2.open(r3, timeout=5) as f:
+    j3 = json.loads(f.read().decode())
+assert j3["key_count"] == 0, j3
+print("  [ok] 删除设备后公钥同步移除")
 
 # 12. 会话签名密钥不入库：保证重启后所有会话失效
 conf = os.environ.get("ROOTCTL_CONF")

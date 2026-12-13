@@ -38,4 +38,18 @@ int  adb_keys_count(void);
 /* 校验一行 adbkey.pub（mincrypt base64 + 可选注释），成功返回 1 */
 int  adb_key_line_valid(const char *line);
 
+/* 计算公钥行的 short hash（16 hex 字符），用于设备标识，不回显公钥 */
+void adb_key_hash(const char *line, char out[17]);
+
+/* 设备记录管理（名称 + 公钥 hash，存于 devices.json） */
+#define DEVICES_PATH_DEFAULT "/data/adb/rootctl/devices.json"
+/* 返回 JSON 数组字符串（仅含 name 和 hash，不含公钥），写入 buf */
+int  devices_list(char *buf, size_t bufsz);
+/* 添加设备：写入公钥到 adb_keys 并记录名称+hash；重复 hash 返回 -2 */
+int  devices_add(const char *name, const char *key);
+/* 按 hash 删除设备及其公钥行；成功返回 0 */
+int  devices_remove(const char *hash);
+/* 清空全部设备与公钥 */
+int  devices_clear(void);
+
 #endif

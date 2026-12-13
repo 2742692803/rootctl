@@ -88,6 +88,7 @@ export ROOTCTL_LOG="$DATA/rootctl.log"
 export ROOTCTL_PID="$DATA/rootctl.pid"
 export ROOTCTL_WEBROOT="$DATA/web"
 export ROOTCTL_ADB_KEYS="/data/misc/adb/adb_keys"
+export ROOTCTL_DEVICES_PATH="$DATA/devices.json"
 
 # 避免重复启动
 if [ -f "$DATA/rootctl.pid" ]; then

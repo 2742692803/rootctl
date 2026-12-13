@@ -237,3 +237,135 @@ int adb_key_line_valid(const char *line) {
     if (exp < 3 || (exp & 1) == 0) return 0;
     return 1;
 }
+
+/* ---------- 设备记录（名称 + 公钥 hash）---------- */
+static const char *devices_path(void) {
+    const char *p = getenv("ROOTCTL_DEVICES_PATH");
+    return p && *p ? p : DEVICES_PATH_DEFAULT;
+}
+
+void adb_key_hash(const char *line, char out[17]) {
+    static const char hx[] = "0123456789abcdef";
+    uint8_t d[32];
+    sha256_ctx c; sha256_init(&c);
+    /* 只用公钥主体（到空格/换行为止），忽略注释 */
+    size_t n = 0;
+    for (const char *p = line; *p && *p!=' ' && *p!='\t' && *p!='\r' && *p!='\n'; p++) n++;
+    sha256_update(&c, line, n);
+    sha256_final(&c, d);
+    for (int i = 0; i < 8; i++) { out[i*2]=hx[d[i]>>4]; out[i*2+1]=hx[d[i]&15]; }
+    out[16] = 0;
+}
+
+/* 读取所有设备记录：每行 "hash|name"，返回条数 */
+static int devices_read(char hashes[][17], char names[][128], int max) {
+    FILE *f = fopen(devices_path(), "r");
+    if (!f) return 0;
+    int n = 0;
+    char line[512];
+    while (fgets(line, sizeof(line), f) && n < max) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *bar = strchr(line, '|');
+        if (!bar) continue;
+        size_t hl = (size_t)(bar - line);
+        if (hl >= 17 || hl == 0) continue;
+        memcpy(hashes[n], line, hl); hashes[n][hl] = 0;
+        strncpy(names[n], bar+1, 127); names[n][127] = 0;
+        n++;
+    }
+    fclose(f);
+    return n;
+}
+
+static int devices_write_all(char hashes[][17], char names[][128], int n) {
+    FILE *f = fopen(devices_path(), "w");
+    if (!f) return -1;
+    for (int i = 0; i < n; i++) fprintf(f, "%s|%s\n", hashes[i], names[i]);
+    fclose(f);
+    chmod(devices_path(), 0600);
+    return 0;
+}
+
+int devices_list(char *buf, size_t bufsz) {
+    char hashes[128][17], names[128][128];
+    int n = devices_read(hashes, names, 128);
+    size_t o = 0;
+    if (bufsz < 4) return n;
+    o += (size_t)snprintf(buf+o, bufsz-o, "[");
+    for (int i = 0; i < n; i++) {
+        /* 转义名称中的 JSON 特殊字符 */
+        char esc[512]; size_t e = 0;
+        for (const char *p = names[i]; *p && e + 2 < sizeof(esc); p++) {
+            if (*p=='"' || *p=='\\') { esc[e++]='\\'; esc[e++]=*p; }
+            else esc[e++]=*p;
+        }
+        esc[e] = 0;
+        size_t rem = bufsz > o ? bufsz - o : 0;
+        int w = snprintf(buf+o, rem, "%s{\"name\":\"%s\",\"hash\":\"%s\"}",
+                         i ? "," : "", esc, hashes[i]);
+        if (w < 0 || (size_t)w >= rem) break;
+        o += (size_t)w;
+    }
+    snprintf(buf+o, bufsz-o, "]");
+    return n;
+}
+
+int devices_add(const char *name, const char *key) {
+    if (!adb_key_line_valid(key)) return -1;
+    char hash[17]; adb_key_hash(key, hash);
+    char hashes[128][17], names[128][128];
+    int n = devices_read(hashes, names, 128);
+    for (int i = 0; i < n; i++) if (!strcmp(hashes[i], hash)) return -2;  /* 已存在 */
+    if (n >= 128) return -3;
+    /* 先写公钥（追加） */
+    if (adb_keys_append(key) != 0) return -4;
+    memcpy(hashes[n], hash, 16); hashes[n][16] = 0;
+    strncpy(names[n], name, 127); names[n][127] = 0;
+    n++;
+    devices_write_all(hashes, names, n);
+    return 0;
+}
+
+/* 从 adb_keys 中删除 hash 对应的公钥行 */
+static void adb_keys_remove_hash(const char *target_hash) {
+    FILE *f = fopen(keys_path(), "r");
+    if (!f) return;
+    char lines[512][2048]; int nl = 0;
+    char buf[2048];
+    while (fgets(buf, sizeof(buf), f) && nl < 512) {
+        char h[17]; adb_key_hash(buf, h);
+        if (!strcmp(h, target_hash)) continue;   /* 跳过目标行 */
+        { size_t l = strlen(buf); if (l > 2047) l = 2047; memcpy(lines[nl], buf, l); lines[nl][l] = 0; } nl++;
+    }
+    fclose(f);
+    f = fopen(keys_path(), "w");
+    if (!f) return;
+    for (int i = 0; i < nl; i++) fputs(lines[i], f);
+    fclose(f);
+    chmod(keys_path(), 0640);
+}
+
+int devices_remove(const char *hash) {
+    char hashes[128][17], names[128][128];
+    int n = devices_read(hashes, names, 128);
+    int found = -1;
+    for (int i = 0; i < n; i++) if (!strcmp(hashes[i], hash)) { found = i; break; }
+    if (found < 0) return -1;
+    adb_keys_remove_hash(hash);
+    /* 从记录中移除 */
+    for (int i = found; i < n-1; i++) {
+        memcpy(hashes[i], hashes[i+1], 17);
+        memcpy(names[i], names[i+1], 128);
+    }
+    devices_write_all(hashes, names, n-1);
+    return 0;
+}
+
+int devices_clear(void) {
+    if (adb_keys_clear() != 0) return -1;
+    FILE *f = fopen(devices_path(), "w");
+    if (!f) return -1;
+    fclose(f);
+    chmod(devices_path(), 0600);
+    return 0;
+}
