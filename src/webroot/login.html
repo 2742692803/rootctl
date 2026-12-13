@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>rootctl 登录</title><link rel="stylesheet" href="/style.css">
+</head><body>
+<div class="login-box">
+  <h1>rootctl</h1>
+  <p class="sub">局域网 Root 模块管理</p>
+  <div class="card">
+    <h2 style="margin-top:0;border:none;padding:0">请输入管理密码</h2>
+    <div class="msg err" id="err"></div>
+    <form id="f">
+      <label for="p">密码</label>
+      <input id="p" type="password" autocomplete="current-password" autofocus required>
+      <button type="submit" style="width:100%;margin-top:16px">登 录</button>
+    </form>
+  </div>
+</div>
+<script>
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const err = document.getElementById('err'); err.style.display='none';
+  const btn = e.target.querySelector('button'); btn.disabled = true;
+  try {
+    const r = await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('p').value})});
+    const j = await r.json();
+    if (j.ok) location.href='/';
+    else { err.textContent = j.msg || '登录失败'; err.style.display='block'; }
+  } catch(x) { err.textContent='网络错误：'+x; err.style.display='block'; }
+  btn.disabled = false;
+};
+</script>
+</body></html>

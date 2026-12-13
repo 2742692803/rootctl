@@ -24,11 +24,11 @@ def req(path, data=None, method=None, csrf=True):
         return e.code, json.loads(e.read().decode())
 
 
-# 1. 未登录访问首页返回主页面（内含内联登录弹层）
+# 1. 未登录访问首页返回独立登录页
 with urllib.request.urlopen(BASE + "/", timeout=5) as f:
     html = f.read().decode()
-    assert "登录" in html and "login-mask" in html, "首页应包含内联登录弹层"
-print("  [ok] 未登录访问首页 -> 内联登录弹层")
+    assert "登录" in html and "请输入管理密码" in html, "未登录应返回独立登录页"
+print("  [ok] 未登录访问首页 -> 登录页")
 
 # 2. 错误密码
 s, j = req("/api/login", {"password": "wrong"})

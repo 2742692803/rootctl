@@ -115,16 +115,6 @@
   </section>
 </div>
 
-<!-- 登录弹层（KSU WebUI 用；局域网未登录时由服务端返回 login.html） -->
-<div id="login-mask" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:200;align-items:center;justify-content:center">
-  <div class="card" style="width:min(360px,88vw);margin:0">
-    <h2 style="margin-top:0">请输入管理密码</h2>
-    <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password">
-    <div class="btn-row" style="margin-top:12px"><button id="login-go" style="flex:1">登 录</button></div>
-    <div class="msg err" id="login-msg"></div>
-  </div>
-</div>
-
 <!-- 底部导航栏 -->
 <nav class="bottom-nav">
   <button class="nav-item active" data-page="adb" onclick="switchPage('adb')">
@@ -139,21 +129,22 @@
 </nav>
 
 <script>
-/* 自动探测 API 地址：先试同源（局域网浏览器），再试 127.0.0.1:8080（KSU WebUI）
-   不依赖 location.protocol —— KSU WebView 可能用 https://kernelsu.org 等虚拟 URL */
+/* API 基址探测：KSU WebUI 打开的是 file:// 页面，需要访问 http://127.0.0.1:8080；
+   局域网浏览器同源访问。先试同源，再试本地服务。 */
 let API_BASE = '';
 const _fetch = window.fetch.bind(window);
-async function probe(base){
-  try{
-    const r=await _fetch(base+'/api/status',{credentials:'include',cache:'no-store'});
-    const j=await r.json();
-    return j && j.ok===true;
-  }catch(e){return false}
-}
 async function detectApi(){
-  if(await probe('')) { API_BASE=''; return true; }
-  if(await probe('http://127.0.0.1:8080')) { API_BASE='http://127.0.0.1:8080'; return true; }
-  return false;
+  const tries = ['', 'http://127.0.0.1:8080'];
+  for (const base of tries) {
+    try {
+      const r = await _fetch(base + '/api/status', {credentials:'include', cache:'no-store'});
+      const txt = await r.text();
+      const j = JSON.parse(txt);
+      if (j && j.ok === true) { API_BASE = base; return 'ok'; }
+      if (r.status === 401) { API_BASE = base; return 'login'; }  /* 服务可达但未登录 */
+    } catch(e) { /* 继续下一个候选 */ }
+  }
+  return 'unreachable';
 }
 window.fetch = function(url, opt={}){
   if (typeof url === 'string' && url.startsWith('/')) {
@@ -164,27 +155,12 @@ window.fetch = function(url, opt={}){
 };
 const XW = {'Content-Type':'application/json','X-Requested-With':'rootctl'};
 function show(id, msg, ok=true){const e=document.getElementById(id);e.textContent=msg;e.className='msg '+(ok?'ok':'err');e.style.display='block';setTimeout(()=>e.style.display='none',5000)}
-function needLogin(){document.getElementById('login-pass').value='';document.getElementById('login-msg').style.display='none';document.getElementById('login-mask').style.display='flex'}
+function gotoLogin(){ location.href = API_BASE + '/login.html'; }
 async function api(path, opt={}){
-  const r=await fetch(path,opt);
-  if(r.status===401){ needLogin(); throw 0 }
+  const r = await fetch(path, opt);
+  if (r.status === 401) { gotoLogin(); throw 0 }
   return r.json();
 }
-
-document.getElementById('login-go').onclick=async()=>{
-  const p=document.getElementById('login-pass').value;
-  const m=document.getElementById('login-msg');m.style.display='none';
-  try{
-    const r=await fetch('/api/login',{method:'POST',headers:XW,body:JSON.stringify({password:p})});
-    const j=await r.json();
-    if(j.ok){document.getElementById('login-mask').style.display='none';load()}
-    else{m.textContent=j.msg||'登录失败';m.style.display='block'}
-  }catch(e){
-    m.textContent='无法连接本地服务。请确认 rootctl 服务已启动，或重启设备后重试。（'+e+'）';
-    m.style.display='block';
-  }
-};
-document.getElementById('login-pass').onkeydown=e=>{if(e.key==='Enter')document.getElementById('login-go').click()};
 
 function switchPage(name){
   document.querySelectorAll('.page').forEach(p=>p.style.display='none');
@@ -195,7 +171,14 @@ function switchPage(name){
 
 async function load(){
   try{
-    await detectApi();
+    const state = await detectApi();
+    if (state === 'login') { gotoLogin(); return }
+    if (state === 'unreachable') {
+      document.body.innerHTML='<div style="max-width:520px;margin:15vh auto;text-align:center;color:#e6edf3;font-family:sans-serif">'
+        +'<h2>无法连接 rootctl 服务</h2><p style="color:#8b98a5">请确认服务已启动，或重启设备后重试。</p>'
+        +'<p style="color:#8b98a5">浏览器可访问 <code>http://手机IP:8080</code></p></div>';
+      return;
+    }
     const s=await api('/api/status');
     document.getElementById('ver').textContent='v'+s.version;
     document.getElementById('s-port').textContent=s.port;
@@ -214,13 +197,7 @@ async function load(){
     document.getElementById('d-port').textContent = a.mode==='usb'?'—':(a.adb_port||'—');
     await loadDevices();
   }catch(e){
-    /* e===0 表示 401 已由 api() 弹登录框；其他为服务不可达 */
-    if(e!==0){
-      const m=document.getElementById('login-msg');
-      m.textContent='无法连接 rootctl 服务，请确认服务已启动。';
-      m.style.display='block';
-      document.getElementById('login-mask').style.display='flex';
-    }
+    /* e===0 表示 401 已跳转到登录页 */
   }
 }
 
@@ -270,7 +247,7 @@ document.getElementById('set-adb-port').onclick=async()=>{
   const j=await (await fetch('/api/adb',{method:'POST',headers:XW,body:JSON.stringify({adb_port:p})})).json();
   show('adbmsg',j.msg,j.ok);load();
 };
-document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});needLogin()};
+document.getElementById('logout').onclick=async e=>{e.preventDefault();await fetch('/api/logout',{method:'POST',headers:XW});gotoLogin()};
 document.getElementById('adddev').onclick=async()=>{
   const name=document.getElementById('dev-name').value.trim();
   const key=document.getElementById('dev-key').value.trim();

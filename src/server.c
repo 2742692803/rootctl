@@ -527,15 +527,18 @@ static void handle_conn(int fd) {
         close(fd); return;
     }
 
-    /* 静态页面：未登录时也返回主页面（前端用内联登录弹层，无需独立登录页）；
-       仅允许白名单静态资源，避免任意文件读取 */
+    /* 未登录的 API 请求必须返回 JSON 401（不能返回 HTML，否则前端 JSON 解析失败） */
+    if (!authed && !strncmp(path,"/api/",5)) {
+        send_json(fd,401,"{\"ok\":false,\"msg\":\"未授权\"}",NULL); close(fd); return;
+    }
+    /* 静态页面：未登录时也返回登录页，已登录返回管理页 */
     if (!authed && !strcmp(method,"GET")) {
         if (!strcmp(path,"/style.css") || !strcmp(path,"/favicon.ico")) {
             const char *leaf = !strcmp(path,"/favicon.ico") ? "favicon.ico" : "style.css";
             char fp[600]; snprintf(fp,sizeof(fp),"%s/%s",g_conf.webroot,leaf);
             send_file(fd,fp);
         } else {
-            char fp[512]; snprintf(fp,sizeof(fp),"%s/index.html",g_conf.webroot);
+            char fp[512]; snprintf(fp,sizeof(fp),"%s/login.html",g_conf.webroot);
             send_file(fd,fp);
         }
         close(fd); return;
