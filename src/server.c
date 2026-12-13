@@ -531,8 +531,8 @@ static void handle_conn(int fd) {
        仅允许白名单静态资源，避免任意文件读取 */
     if (!authed && !strcmp(method,"GET")) {
         if (!strcmp(path,"/style.css") || !strcmp(path,"/favicon.ico")) {
-            const char *leaf = !strcmp(path,"/favicon.ico") ? "favicon.ico" : (path+1);
-            char fp[512]; snprintf(fp,sizeof(fp),"%s/%s",g_conf.webroot,leaf);
+            const char *leaf = !strcmp(path,"/favicon.ico") ? "favicon.ico" : "style.css";
+            char fp[600]; snprintf(fp,sizeof(fp),"%s/%s",g_conf.webroot,leaf);
             send_file(fd,fp);
         } else {
             char fp[512]; snprintf(fp,sizeof(fp),"%s/index.html",g_conf.webroot);
