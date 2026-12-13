@@ -109,6 +109,13 @@ dev_hash = j[0]["hash"]
 assert len(dev_hash) == 16, j
 print("  [ok] 设备列表仅含名称与 ID，公钥不回显")
 
+# 8a2. 公钥同步到 Framework keystore (adb_temp_keys.xml)
+tk = os.environ.get("ROOTCTL_TEMP_KEYS_PATH")
+if tk:
+    kxml = open(tk).read()
+    assert "adbKey" in kxml and key[:30] in kxml, "公钥应同步到 adb_temp_keys.xml"
+    print("  [ok] 公钥已同步到 adb_temp_keys.xml")
+
 # 8a. 重复添加同一公钥
 s, j = req("/api/devices/add", {"name": "另一台", "key": key})
 assert s == 400, (s, j)
